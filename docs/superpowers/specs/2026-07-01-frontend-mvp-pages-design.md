@@ -270,6 +270,18 @@ web/src/
 
 ---
 
+## 11.5 前后端 API 契约层(联调前置)
+
+完整 TS 类型 + 函数签名 + 不一致抹平见 **[docs/dev/frontend-api-contract.md](../../dev/frontend-api-contract.md)**。要点:
+
+- 前端 `api/*.ts` 与后端 handler 双向对齐此契约,字段 snake_case 不做 map
+- 抹平 openapi.yaml v0.2.0-mvp 与 stage0-api-contracts.md 的 5 处不一致:provider/provider_model 用 `kind`(不用 `type`/`capability`);补 `api_key_hint`/`model_count`/`is_default`/`provider_model_name`/`document_count`
+- 分页双形态:管理列表 page-based(`{items,total,page,page_size}`)、时序大表 keyset(`{items,next_cursor,has_more}`)
+- SSE 事件协议统一:`message`/`usage`/`tool_call`/`retrieval`/`done`/`error`
+- mock ↔ 后端对接:MSW handler 按契约返回,切真实后端仅关 `VITE_USE_MOCK`,函数签名零改动
+
+---
+
 ## 12. 不在本次范围
 
 - 真实后端联调(MSW mock 即可)
