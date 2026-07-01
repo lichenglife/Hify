@@ -1,0 +1,32 @@
+:root {
+  --hf-color-primary: #4f6bed;
+  --hf-color-primary-hover: #3d56d4;
+  --hf-color-primary-light: #eef1fe;
+
+  --hf-color-text-primary: #1d2129;
+  --hf-color-text-regular: #4e5969;
+  --hf-color-text-secondary: #86909c;
+  --hf-color-text-disabled: #c9cdd4;
+
+  --hf-bg-page: #f7f8fa;
+  --hf-bg-surface: #ffffff;
+  --hf-bg-hover: #f2f3f5;
+
+  --hf-border-default: #e5e6eb;
+  --hf-border-light: #f2f3f5;
+
+  --hf-color-success: #00b42a;
+  --hf-color-warning: #ff7d00;
+  --hf-color-danger: #f53f3f;
+  --hf-color-info: #86909c;
+
+  --hf-radius-sm: 4px;
+  --hf-radius-md: 8px;
+  --hf-radius-lg: 12px;
+
+  --hf-shadow-dropdown: 0 4px 10px rgba(0, 0, 0, 0.08);
+  --hf-shadow-drawer: -6px 0 16px rgba(0, 0, 0, 0.08);
+
+  --hf-gap-page: 16px;
+  --hf-gap-section: 12px;
+}
