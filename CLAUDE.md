@@ -144,27 +144,27 @@
 
 ### 3.3 前端技术栈
 
-| 类别 | 选型 |
-|---|---|
-| 框架 | Vue 3 (3.4+) + Composition API + `<script setup>` |
-| 构建 | Vite 5.x |
-| 语言 | TypeScript 5.x |
-| 包管理 | pnpm 9.x |
-| UI 组件库 | **Element Plus** |
-| 图标 | @iconify/vue |
+| 类别 | 选型 | 备注 |
+|---|---|---|
+| 框架 | Vue 3 (3.4+) + Composition API + `<script setup>` | |
+| 构建 | Vite 5.x | |
+| 语言 | TypeScript 5.x | |
+| 包管理 | pnpm 9.x | |
+| UI 组件库 | **Element Plus** | |
+| 图标 | @iconify/vue | |
 | CSS 引擎 | UnoCSS | 原子类布局/间距,颜色走 token |
-| 状态管理 | Pinia |
-| 路由 | Vue Router 4 |
-| HTTP | Axios + 自封装拦截器 |
+| 状态管理 | Pinia | |
+| 路由 | Vue Router 4 | |
+| HTTP | Axios + 自封装拦截器 | |
 | SSE | @microsoft/fetch-event-source | POST+header+中断 |
-| 对话 UI | vue-advanced-chat(或自拼) |
+| 对话 UI | vue-advanced-chat(或自拼) | |
 | Markdown | markdown-it + highlight.js | 对话渲染 |
 | 日期 | dayjs | 日志/时间 |
-| **流程图编辑器** | **@vue-flow/core**(Workflow 画布) |
-| JSON 编辑器 | vue-json-editor-vue3 |
-| Lint | ESLint + Prettier(antfu/eslint-config) |
-| Git Hook | simple-git-hooks + lint-staged |
-| API 类型 | openapi-typescript(从 Go 后端反推) |
+| **流程图编辑器** | **@vue-flow/core**(Workflow 画布) | |
+| JSON 编辑器 | vue-json-editor-vue3 | |
+| Lint | ESLint + Prettier(antfu/eslint-config) | |
+| Git Hook | simple-git-hooks + lint-staged | |
+| API 类型 | openapi-typescript(从 Go 后端反推) | |
 | Mock | MSW | dev Service Worker 拦截 |
 
 ### 3.4 后端技术栈(Go)
