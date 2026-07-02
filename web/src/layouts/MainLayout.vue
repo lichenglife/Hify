@@ -84,7 +84,7 @@ function onLogout() { auth.clear(); router.replace({ name: 'login' }) }
 .main-layout { height: 100vh; }
 .sidebar { background: var(--hf-bg-surface); border-right: 1px solid var(--hf-border-default); transition: width 0.2s; overflow: hidden; }
 .logo { height: 56px; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-bottom: 1px solid var(--hf-border-light); }
-.logo-mark { width: 28px; height: 28px; border-radius: var(--hf-radius-md); background: var(--hf-color-primary); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.logo-mark { width: 28px; height: 28px; border-radius: var(--hf-radius-md); background: var(--hf-color-primary); color: var(--hf-color-text-inverse); display: flex; align-items: center; justify-content: center; font-weight: 700; }
 .logo-text { font-weight: 600; font-size: 18px; color: var(--hf-color-text-primary); }
 .side-menu { border-right: none; }
 .topbar { height: 56px; display: flex; align-items: center; background: var(--hf-bg-surface); border-bottom: 1px solid var(--hf-border-default); padding: 0 16px; }
