@@ -28,6 +28,15 @@
         <el-button :disabled="!streaming" @click="stop">停止</el-button>
       </div>
     </div>
+
+    <div class="col-right">
+      <div class="col-header"><span>知识库</span></div>
+      <el-select v-model="selectedDatasetIds" multiple placeholder="选择知识库(RAG)" size="small" style="width:100%" collapse-tags collapse-tags-tooltip>
+        <el-option v-for="d in datasets" :key="d.id" :label="d.name" :value="d.id" />
+      </el-select>
+      <div v-if="selectedDatasetIds.length" class="rag-hint">已启用 RAG:回答将基于所选知识库。</div>
+      <div v-else class="rag-hint muted">不选知识库则直接对话。</div>
+    </div>
   </div>
 </template>
 
@@ -37,6 +46,7 @@ import { ElMessage } from 'element-plus'
 import MarkdownView from '@/components/MarkdownView.vue'
 import { listApps, type App } from '@/api/apps'
 import { listConversations, createConversation, listMessages, type Conversation, type Message } from '@/api/conversations'
+import { listDatasets, type Dataset } from '@/api/datasets'
 import { useStreamChat } from '@/composables/useStreamChat'
 import { formatDateTime } from '@/utils/format'
 
@@ -44,11 +54,13 @@ const { streaming, send, stop } = useStreamChat()
 const apps = ref<App[]>([])
 const conversations = ref<Conversation[]>([]); const currentMessages = ref<Message[]>([])
 const selectedAppId = ref<number | null>(null); const currentConvId = ref<number | null>(null)
+const datasets = ref<Dataset[]>([]); const selectedDatasetIds = ref<number[]>([])
 const input = ref(''); const pendingText = ref(''); const msgList = ref<HTMLElement | null>(null)
 
 async function load() {
   apps.value = (await listApps({ type: 'chat' })).items
   if (apps.value.length) { selectedAppId.value = apps.value[0].id; await loadConvs() }
+  try { datasets.value = (await listDatasets()).items } catch { /* 知识库加载失败不阻塞对话 */ }
 }
 async function loadConvs() {
   if (!selectedAppId.value) return
@@ -70,7 +82,7 @@ async function onSend() {
   const content = input.value; input.value = ''
   currentMessages.value.push({ id: Date.now(), role: 'user', content, created_at: new Date().toISOString() })
   pendingText.value = ''
-  send(currentConvId.value, { content }, {
+  send(currentConvId.value, { content, dataset_ids: selectedDatasetIds.value }, {
     onMessage: (d) => { pendingText.value += d.delta; void scrollBottom() },
     onDone: (d) => { currentMessages.value.push({ id: d.message_id ?? Date.now(), role: 'assistant', content: pendingText.value, created_at: new Date().toISOString() }); pendingText.value = '' },
     onError: (e) => ElMessage.error(e.message),
@@ -96,4 +108,6 @@ onMounted(load)
 .msg-role { font-size: 12px; color: var(--hf-color-text-secondary); margin-bottom: 4px; }
 .msg-text { background: var(--hf-color-primary-light); padding: 10px 14px; border-radius: var(--hf-radius-md); }
 .input-bar { display: flex; gap: 8px; align-items: flex-end; padding: 12px; border-top: 1px solid var(--hf-border-default); }
+.rag-hint { font-size: 12px; color: var(--hf-color-text-secondary); margin-top: 8px; }
+.rag-hint.muted { opacity: 0.7; }
 </style>
