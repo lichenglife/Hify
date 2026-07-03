@@ -100,8 +100,8 @@ func TestChatMigration_DownUp(t *testing.T) {
 	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		t.Fatalf("first up: %v", err)
 	}
-	if err := m.Steps(-1); err != nil { // 回退 000004
-		t.Fatalf("down 1 step: %v", err)
+	if err := m.Steps(-2); err != nil { // 回退 000005(rag) + 000004(chat),drop apps
+		t.Fatalf("down 2 steps: %v", err)
 	}
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
