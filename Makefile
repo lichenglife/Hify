@@ -25,7 +25,7 @@ COMPOSE := docker compose -f $(DEPLOY_DIR)/docker-compose.yml
 .DEFAULT_GOAL := help
 .PHONY: help \
         install web-install be-tidy \
-        dev web-dev be-dev be-run \
+        dev web-dev be-dev be-run dev-backend \
         build web-build be-build be-build-migrate \
         test be-test web-typecheck \
         lint be-lint \
@@ -53,12 +53,15 @@ web-install: ## 前端：pnpm install
 # ── 本地开发 ─────────────────────────────────────────────────────────
 dev: ## 提示如何并行启动前后端（make 不擅长长驻并行，用两个终端最稳）
 	@echo "请在两个终端分别执行："
-	@echo "  终端 A:  make be-dev    # 后端 :8080"
-	@echo "  终端 B:  make web-dev   # 前端 Vite 开发服务器"
+	@echo "  终端 A:  make dev-backend  # 后端 :8080(加载 deployments/.env + 动态容器 IP)"
+	@echo "  终端 B:  VITE_USE_MOCK=false make web-dev   # 前端打真后端(默认 true 走 MSW)"
 
 be-dev: be-run ## 后端：本地启动（go run；如装了 air 可自行替换）
 be-run: ## 后端：go run ./cmd/server
 	$(MAKE) -C $(BACKEND_DIR) run
+
+dev-backend: ## 后端：source deployments/.env(含 LLM_KEY_ENCRYPTION_KEY)+ 动态取容器 IP + go run(联调用)
+	bash deployments/run-dev.sh
 
 web-dev: ## 前端：vite dev server
 	cd $(WEB_DIR) && $(PNPM) dev
