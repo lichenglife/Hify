@@ -63,6 +63,8 @@ func migrateUp(t *testing.T) *sql.DB {
 		t.Fatalf("open db: %v", err)
 	}
 	t.Cleanup(func() { db.Close() })
+	// 测试结束后清空数据(保留 schema),避免污染共享 hify_test 的其它 package 测试。
+	t.Cleanup(func() { truncateDataQuiet(dsn) })
 	return db
 }
 
@@ -78,6 +80,18 @@ func resetSchema(t *testing.T, dsn string) {
 	if _, err := db.Exec(`DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;`); err != nil {
 		t.Fatalf("reset schema: %v", err)
 	}
+}
+
+// truncateDataQuiet 清空所有表数据但保留 schema(t.Cleanup 中调用,失败静默)。
+// 保证 internal 包测试结束后 DB 为「schema 已迁移 + 无数据」,供后续 provider 包测试
+// 直接使用(provider 包测试不自行 migrate,且假定无残留 'admin' 用户)。
+func truncateDataQuiet(dsn string) {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return
+	}
+	defer db.Close()
+	_, _ = db.Exec(`TRUNCATE users, model_providers, provider_models, apps, conversations, messages RESTART IDENTITY CASCADE;`)
 }
 
 // TestProviderMigration_IdempotentUp 验收:连续 up 两次(第二次 ErrNoChange)不报错,
@@ -115,9 +129,9 @@ func TestProviderMigration_DownUp(t *testing.T) {
 	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		t.Fatalf("first up: %v", err)
 	}
-	// 回退撤掉 provider 迁移(000003)。
-	if err := m.Steps(-1); err != nil {
-		t.Fatalf("down 1 step: %v", err)
+	// 回退撤掉 provider 迁移(000003);000004(chat)在其后,需回退 2 步才能 drop model_providers。
+	if err := m.Steps(-2); err != nil {
+		t.Fatalf("down 2 steps: %v", err)
 	}
 
 	db, err := sql.Open("pgx", dsn)
