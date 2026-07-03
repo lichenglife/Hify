@@ -1,0 +1,2087 @@
+openapi: 3.0.3
+info:
+  title: Hify API
+  version: "0.2.0-mvp"
+  description: |
+    Hify 团队内部 AI Agent 平台 MVP 阶段 API。
+    上位文档:[CLAUDE.md](../../CLAUDE.md)、[docs/dev/api-design.md](./api-design.md)。
+    阶段 0 子集见 [docs/dev/stage0-api-contracts.md](./stage0-api-contracts.md)。
+  contact:
+    name: Hify Maintainer
+servers:
+  - url: http://localhost:8080
+    description: 本地开发
+  - url: https://hify.local
+    description: 本地部署
+tags:
+  - name: health
+  - name: auth
+  - name: users
+  - name: model-providers
+  - name: api-keys
+  - name: apps
+  - name: conversations
+  - name: messages
+  - name: datasets
+  - name: documents
+  - name: mcp-tools
+  - name: workflows
+  - name: workflow-runs
+  - name: files
+  - name: system
+security:
+  - bearerAuth: []
+  - apiKeyAuth: []
+
+paths:
+  # ============================================================
+  # Health
+  # ============================================================
+  /api/health:
+    get:
+      tags: [health]
+      summary: 进程存活探测
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthResp" }
+
+  /api/ready:
+    get:
+      tags: [health]
+      summary: 就绪探测(含 Parser / Provider)
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReadyResp" }
+
+  # ============================================================
+  # Auth & current user
+  # ============================================================
+  /api/auth/login:
+    post:
+      tags: [auth]
+      summary: 登录,返回 JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginReq" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResp" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      summary: 登出(JWT 拉黑直到过期)
+      responses:
+        "204": { description: No Content }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/auth/change-password:
+    post:
+      tags: [auth]
+      summary: 修改当前用户密码
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangePasswordReq" }
+      responses:
+        "204": { description: No Content }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422":
+          description: 密码强度不足
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResp" }
+
+  /api/me:
+    get:
+      tags: [users]
+      summary: 当前用户信息
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    patch:
+      tags: [users]
+      summary: 修改当前用户非敏感字段
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/users:
+    get:
+      tags: [users]
+      summary: 用户列表(admin)
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - in: query
+          name: q
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserPage" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [users]
+      summary: 创建用户(admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateUserReq" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/users/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    patch:
+      tags: [users]
+      summary: 更新用户角色/启停(admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { type: string, enum: [admin, user] }
+                disabled: { type: boolean }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [users]
+      summary: 软删用户(admin)
+      responses:
+        "204": { description: No Content }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/users/{id}/reset-password:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    post:
+      tags: [users]
+      summary: 重置密码(admin),返回临时密码
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [temporary_password]
+                properties:
+                  temporary_password: { type: string }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ============================================================
+  # Model providers & models
+  # ============================================================
+  /api/model-providers:
+    get:
+      tags: [model-providers]
+      summary: 供应商列表(admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ModelProvider" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [model-providers]
+      summary: 创建供应商(admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateModelProviderReq" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModelProvider" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/model-providers/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    get:
+      tags: [model-providers]
+      summary: 详情(不回显 api_key)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModelProvider" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [model-providers]
+      summary: 更新供应商
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateModelProviderReq" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModelProvider" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [model-providers]
+      summary: 删除(被引用时 409 provider_in_use)
+      responses:
+        "204": { description: No Content }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/model-providers/{id}/test:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    post:
+      tags: [model-providers]
+      summary: 连通性测试
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  latency_ms: { type: integer }
+                  available_models:
+                    type: array
+                    items: { type: string }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/model-providers/{id}/models:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    get:
+      tags: [model-providers]
+      summary: 该供应商下的模型
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ProviderModel" }
+    post:
+      tags: [model-providers]
+      summary: 新增模型条目
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateProviderModelReq" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProviderModel" }
+
+  /api/provider-models/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    patch:
+      tags: [model-providers]
+      summary: 更新模型(启停 / 计费倍率)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                cost_multiplier: { type: number }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProviderModel" }
+    delete:
+      tags: [model-providers]
+      summary: 删除模型
+      responses:
+        "204": { description: No Content }
+
+  # ============================================================
+  # API Keys
+  # ============================================================
+  /api/api-keys:
+    get:
+      tags: [api-keys]
+      summary: 当前用户(admin 看全部)的 API Key 列表
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ApiKey" }
+    post:
+      tags: [api-keys]
+      summary: 创建 API Key(仅这一次回显明文)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateApiKeyReq" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreateApiKeyResp" }
+  /api/api-keys/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    patch:
+      tags: [api-keys]
+      summary: 改名 / 启停
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                enabled: { type: boolean }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiKey" }
+    delete:
+      tags: [api-keys]
+      summary: 撤销
+      responses:
+        "204": { description: No Content }
+
+  # ============================================================
+  # Apps
+  # ============================================================
+  /api/apps:
+    get:
+      tags: [apps]
+      summary: 应用列表
+      parameters:
+        - in: query
+          name: type
+          schema: { type: string, enum: [chat, agent, workflow] }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AppPage" }
+    post:
+      tags: [apps]
+      summary: 创建应用
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateAppReq" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/App" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/apps/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    get:
+      tags: [apps]
+      summary: 详情
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/App" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [apps]
+      summary: 更新
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateAppReq" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/App" }
+    delete:
+      tags: [apps]
+      summary: 删除(软删)
+      responses:
+        "204": { description: No Content }
+
+  /api/apps/{id}/publish:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    post:
+      tags: [apps]
+      summary: 发布
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/App" }
+
+  /api/apps/{id}/copy:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    post:
+      tags: [apps]
+      summary: 克隆应用
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/App" }
+
+  /api/apps/{id}/agent-config:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    get:
+      tags: [apps]
+      summary: 获取 Agent 配置
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentConfig" }
+    put:
+      tags: [apps]
+      summary: 整体替换 Agent 配置
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentConfig" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentConfig" }
+
+  /api/apps/{id}/tools:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    get:
+      tags: [apps]
+      summary: 已绑定工具
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/McpTool" }
+    put:
+      tags: [apps]
+      summary: 整体设置工具绑定
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tool_ids]
+              properties:
+                tool_ids:
+                  type: array
+                  items: { type: integer }
+      responses:
+        "200":
+          description: OK
+
+  /api/apps/{id}/preview/stream:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    post:
+      tags: [apps]
+      summary: Prompt 调试预览(SSE,不写日志)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AppPreviewReq" }
+      responses:
+        "200":
+          description: SSE stream(events:message/usage/done/error)
+          content:
+            text/event-stream:
+              schema: { type: string }
+
+  # ============================================================
+  # Conversations & Messages
+  # ============================================================
+  /api/apps/{id}/conversations:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    post:
+      tags: [conversations]
+      summary: 新建会话
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Conversation" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/conversations:
+    get:
+      tags: [conversations]
+      summary: 当前用户会话(可按 app 过滤)
+      parameters:
+        - in: query
+          name: app_id
+          schema: { type: integer }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConversationKeysetPage" }
+
+  /api/conversations/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    get:
+      tags: [conversations]
+      summary: 会话详情
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Conversation" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [conversations]
+      summary: 改 title / 置顶
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                pinned: { type: boolean }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Conversation" }
+    delete:
+      tags: [conversations]
+      summary: 软删
+      responses:
+        "204": { description: No Content }
+
+  /api/conversations/{id}/messages:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    get:
+      tags: [messages]
+      summary: 历史消息(keyset 分页)
+      parameters:
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageKeysetPage" }
+
+  /api/conversations/{id}/chat/stream:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    post:
+      tags: [messages]
+      summary: 发送消息(核心 SSE)
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatStreamReq" }
+      responses:
+        "200":
+          description: SSE stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/conversations/{id}/regenerate/stream:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    post:
+      tags: [messages]
+      summary: 重新生成最后一条 assistant 消息
+      responses:
+        "200":
+          description: SSE stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+
+  /api/conversations/{id}/stop:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    post:
+      tags: [messages]
+      summary: 主动停止当前推理
+      responses:
+        "204": { description: No Content }
+
+  /api/messages:
+    get:
+      tags: [messages]
+      summary: 跨用户/应用日志(admin)
+      parameters:
+        - in: query
+          name: app_id
+          schema: { type: integer }
+        - in: query
+          name: user_id
+          schema: { type: integer }
+        - in: query
+          name: since
+          schema: { type: string, format: date-time }
+        - in: query
+          name: until
+          schema: { type: string, format: date-time }
+        - in: query
+          name: has_error
+          schema: { type: boolean }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageKeysetPage" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  # ============================================================
+  # Datasets, Documents, Chunks, Retrieval
+  # ============================================================
+  /api/datasets:
+    get:
+      tags: [datasets]
+      summary: 数据集列表
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DatasetPage" }
+    post:
+      tags: [datasets]
+      summary: 创建数据集(embedding 模型/维度创建后不可改)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateDatasetReq" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dataset" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/datasets/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    get:
+      tags: [datasets]
+      summary: 数据集详情 + 统计
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DatasetDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [datasets]
+      summary: 更新元数据(禁止改 embedding 模型/维度)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                description: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dataset" }
+        "422":
+          description: embedding_model_locked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResp" }
+    delete:
+      tags: [datasets]
+      summary: 删除 + 级联 chunks
+      responses:
+        "204": { description: No Content }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/datasets/{id}/documents:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    get:
+      tags: [documents]
+      summary: 文档列表
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentPage" }
+    post:
+      tags: [documents]
+      summary: 上传文档(multipart/form-data)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Document" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "413":
+          description: payload_too_large
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResp" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/datasets/{id}/documents/{doc_id}:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+      - in: path
+        name: doc_id
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [documents]
+      summary: 文档详情
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Document" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [documents]
+      summary: 删除文档(级联 chunks)
+      responses:
+        "204": { description: No Content }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/datasets/{id}/documents/{doc_id}/reindex:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+      - in: path
+        name: doc_id
+        required: true
+        schema: { type: integer, format: int64 }
+    post:
+      tags: [documents]
+      summary: 重新切片 + embedding
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Document" }
+
+  /api/datasets/{id}/documents/{doc_id}/chunks:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+      - in: path
+        name: doc_id
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [documents]
+      summary: 文档切片列表
+      parameters:
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChunkKeysetPage" }
+
+  /api/document-chunks/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    patch:
+      tags: [documents]
+      summary: 编辑单个 chunk(触发该 chunk 重新 embedding)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentChunk" }
+
+  /api/datasets/{id}/retrieval-test:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    post:
+      tags: [datasets]
+      summary: 检索调试
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query: { type: string }
+                top_k: { type: integer, default: 5, minimum: 1, maximum: 20 }
+                min_score: { type: number }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/RetrievalHit" }
+
+  # ============================================================
+  # MCP Tools
+  # ============================================================
+  /api/mcp-tools:
+    get:
+      tags: [mcp-tools]
+      summary: 工具列表
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/McpTool" }
+    post:
+      tags: [mcp-tools]
+      summary: 注册新工具(admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateMcpToolReq" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpTool" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/mcp-tools/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    get:
+      tags: [mcp-tools]
+      summary: 工具详情
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpTool" }
+    patch:
+      tags: [mcp-tools]
+      summary: 改启停 / 配置
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                schema: { type: object }
+                auth_config: { type: object }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpTool" }
+    delete:
+      tags: [mcp-tools]
+      summary: 删除
+      responses:
+        "204": { description: No Content }
+
+  /api/mcp-tools/{id}/invoke:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    post:
+      tags: [mcp-tools]
+      summary: 调试调用
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                args: { type: object }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  output: {}
+                  latency_ms: { type: integer }
+
+  # ============================================================
+  # Workflows
+  # ============================================================
+  /api/workflows:
+    get:
+      tags: [workflows]
+      summary: 工作流列表
+      parameters:
+        - in: query
+          name: app_id
+          schema: { type: integer }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkflowPage" }
+    post:
+      tags: [workflows]
+      summary: 新建工作流
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateWorkflowReq" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+
+  /api/workflows/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    get:
+      tags: [workflows]
+      summary: 工作流详情(返回 latest version DSL)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkflowDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [workflows]
+      summary: 元数据更新
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                description: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+    delete:
+      tags: [workflows]
+      summary: 删除
+      responses:
+        "204": { description: No Content }
+
+  /api/workflows/{id}/versions:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    get:
+      tags: [workflows]
+      summary: 版本列表
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkflowVersion" }
+    post:
+      tags: [workflows]
+      summary: 提交新版本(草稿)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dsl]
+              properties:
+                dsl: { $ref: "#/components/schemas/WorkflowDSL" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkflowVersion" }
+        "403":
+          description: code_node_forbidden(普通用户使用了代码节点)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResp" }
+
+  /api/workflows/{id}/versions/{version}:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+      - in: path
+        name: version
+        required: true
+        schema: { type: integer }
+    get:
+      tags: [workflows]
+      summary: 某版本 DSL
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkflowVersion" }
+
+  /api/workflows/{id}/versions/{version}/publish:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+      - in: path
+        name: version
+        required: true
+        schema: { type: integer }
+    post:
+      tags: [workflows]
+      summary: 发布版本为 active
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkflowVersion" }
+
+  /api/workflows/{id}/runs:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    post:
+      tags: [workflow-runs]
+      summary: 同步运行
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkflowRunReq" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkflowRun" }
+        "500":
+          description: workflow_run_failed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResp" }
+
+  /api/workflows/{id}/runs/stream:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    post:
+      tags: [workflow-runs]
+      summary: 流式运行(SSE,逐节点推送)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkflowRunReq" }
+      responses:
+        "200":
+          description: SSE stream(events:run_started/step_started/step_output/step_failed/run_finished/error)
+          content:
+            text/event-stream:
+              schema: { type: string }
+
+  /api/workflow-runs:
+    get:
+      tags: [workflow-runs]
+      summary: 运行列表
+      parameters:
+        - in: query
+          name: workflow_id
+          schema: { type: integer }
+        - in: query
+          name: status
+          schema: { type: string, enum: [running, succeeded, failed, canceled] }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkflowRunKeysetPage" }
+
+  /api/workflow-runs/{run_id}:
+    parameters:
+      - in: path
+        name: run_id
+        required: true
+        schema: { type: string }
+    get:
+      tags: [workflow-runs]
+      summary: 单次运行详情
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkflowRunDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/workflow-runs/{run_id}/steps:
+    parameters:
+      - in: path
+        name: run_id
+        required: true
+        schema: { type: string }
+    get:
+      tags: [workflow-runs]
+      summary: 节点级日志
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkflowRunStep" }
+
+  /api/workflow-runs/{run_id}/cancel:
+    parameters:
+      - in: path
+        name: run_id
+        required: true
+        schema: { type: string }
+    post:
+      tags: [workflow-runs]
+      summary: 取消运行
+      responses:
+        "204": { description: No Content }
+
+  # ============================================================
+  # Files
+  # ============================================================
+  /api/files:
+    post:
+      tags: [files]
+      summary: 通用上传
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                purpose:
+                  type: string
+                  enum: [message_attachment, workflow_input]
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileObject" }
+
+  /api/files/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    get:
+      tags: [files]
+      summary: 元数据
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileObject" }
+    delete:
+      tags: [files]
+      summary: 删除
+      responses:
+        "204": { description: No Content }
+
+  /api/files/{id}/download:
+    parameters:
+      - { $ref: "#/components/parameters/IdPath" }
+    get:
+      tags: [files]
+      summary: 下载
+      responses:
+        "200":
+          description: 文件流
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+
+  # ============================================================
+  # System
+  # ============================================================
+  /api/system/info:
+    get:
+      tags: [system]
+      summary: 版本信息(admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: string }
+                  build_time: { type: string, format: date-time }
+                  git_sha: { type: string }
+
+  /api/system/metrics:
+    get:
+      tags: [system]
+      summary: 基础指标(admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /api/system/tasks:
+    get:
+      tags: [system]
+      summary: asynq 队列概览(admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+
+# ================================================================
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+
+  parameters:
+    IdPath:
+      in: path
+      name: id
+      required: true
+      schema: { type: integer, format: int64 }
+    Page:
+      in: query
+      name: page
+      schema: { type: integer, default: 1, minimum: 1 }
+    PageSize:
+      in: query
+      name: page_size
+      schema: { type: integer, default: 20, minimum: 1, maximum: 100 }
+    Cursor:
+      in: query
+      name: cursor
+      schema: { type: string }
+    Limit:
+      in: query
+      name: limit
+      schema: { type: integer, default: 50, minimum: 1, maximum: 100 }
+
+  responses:
+    BadRequest:
+      description: 参数校验失败
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResp" }
+    Unauthorized:
+      description: 未鉴权
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResp" }
+    Forbidden:
+      description: 无权限
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResp" }
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResp" }
+    Conflict:
+      description: 冲突
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResp" }
+    Unavailable:
+      description: 上游不可用
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResp" }
+
+  schemas:
+    ErrorResp:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: "dataset_not_found" }
+            message: { type: string }
+            request_id: { type: string }
+            field_errors:
+              type: array
+              items:
+                type: object
+                properties:
+                  field: { type: string }
+                  message: { type: string }
+            details: { type: object }
+
+    HealthResp:
+      type: object
+      properties:
+        service: { type: string }
+        status: { type: string, enum: [ok, degraded] }
+        db: { type: string }
+        redis: { type: string }
+
+    ReadyResp:
+      allOf:
+        - $ref: "#/components/schemas/HealthResp"
+        - type: object
+          properties:
+            parser: { type: string }
+            providers:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { type: integer }
+                  name: { type: string }
+                  status: { type: string }
+
+    # Auth & user
+    LoginReq:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string, format: password }
+    LoginResp:
+      type: object
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, example: "Bearer" }
+        expires_in: { type: integer }
+        user: { $ref: "#/components/schemas/User" }
+    ChangePasswordReq:
+      type: object
+      required: [old_password, new_password]
+      properties:
+        old_password: { type: string, format: password }
+        new_password: { type: string, format: password }
+    CreateUserReq:
+      type: object
+      required: [username, password, role]
+      properties:
+        username: { type: string }
+        password: { type: string, format: password }
+        role: { type: string, enum: [admin, user] }
+    User:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string }
+        role: { type: string, enum: [admin, user] }
+        disabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+    UserPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/User" }
+        total: { type: integer }
+        page: { type: integer }
+        page_size: { type: integer }
+
+    # Model provider
+    ModelProvider:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        kind: { type: string, enum: [openai-compatible, anthropic, gemini, ollama] }
+        base_url: { type: string }
+        enabled: { type: boolean }
+        llm_model: { type: string, description: "兼容字段;长期请用 provider_models" }
+        embedding_model: { type: string }
+        embedding_dim: { type: integer }
+        created_at: { type: string, format: date-time }
+    CreateModelProviderReq:
+      type: object
+      required: [name, base_url, api_key]
+      properties:
+        name: { type: string }
+        kind: { type: string, enum: [openai-compatible, anthropic, gemini, ollama] }
+        base_url: { type: string }
+        api_key: { type: string, writeOnly: true }
+        llm_model: { type: string }
+        embedding_model: { type: string }
+        embedding_dim: { type: integer }
+    UpdateModelProviderReq:
+      type: object
+      properties:
+        base_url: { type: string }
+        api_key: { type: string, writeOnly: true }
+        enabled: { type: boolean }
+        llm_model: { type: string }
+        embedding_model: { type: string }
+        embedding_dim: { type: integer }
+    ProviderModel:
+      type: object
+      properties:
+        id: { type: integer }
+        provider_id: { type: integer }
+        name: { type: string }
+        kind: { type: string, enum: [llm, embedding] }
+        context_window: { type: integer }
+        embedding_dim: { type: integer, nullable: true }
+        enabled: { type: boolean }
+    CreateProviderModelReq:
+      type: object
+      required: [name, kind]
+      properties:
+        name: { type: string }
+        kind: { type: string, enum: [llm, embedding] }
+        context_window: { type: integer }
+        embedding_dim: { type: integer }
+
+    # API Key
+    ApiKey:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        prefix: { type: string, description: "明文 key 前 8 位预览" }
+        enabled: { type: boolean }
+        user_id: { type: integer }
+        expires_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    CreateApiKeyReq:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        scope:
+          type: object
+          properties:
+            app_ids:
+              type: array
+              items: { type: integer }
+        expires_at: { type: string, format: date-time }
+    CreateApiKeyResp:
+      allOf:
+        - $ref: "#/components/schemas/ApiKey"
+        - type: object
+          required: [secret]
+          properties:
+            secret: { type: string, description: "明文 key,仅这一次返回" }
+
+    # App
+    App:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        type: { type: string, enum: [chat, agent, workflow] }
+        description: { type: string }
+        owner_id: { type: integer }
+        provider_model_id: { type: integer, nullable: true }
+        system_prompt: { type: string, description: "兼容字段;新代码使用 config.system_prompt" }
+        config: { type: object, description: "type 对应的配置 JSONB" }
+        published: { type: boolean }
+        created_at: { type: string, format: date-time }
+    CreateAppReq:
+      type: object
+      required: [name, type]
+      properties:
+        name: { type: string }
+        type: { type: string, enum: [chat, agent, workflow] }
+        description: { type: string }
+        provider_model_id: { type: integer }
+        system_prompt: { type: string }
+        config: { type: object }
+    UpdateAppReq:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        provider_model_id: { type: integer }
+        system_prompt: { type: string }
+        config: { type: object }
+    AppPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/App" }
+        total: { type: integer }
+        page: { type: integer }
+        page_size: { type: integer }
+    AgentConfig:
+      type: object
+      properties:
+        max_iterations: { type: integer, default: 6 }
+        tool_ids:
+          type: array
+          items: { type: integer }
+        dataset_ids:
+          type: array
+          items: { type: integer }
+        temperature: { type: number }
+        top_p: { type: number }
+    AppPreviewReq:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          items:
+            type: object
+            required: [role, content]
+            properties:
+              role: { type: string, enum: [user, assistant, system] }
+              content: { type: string }
+        system_prompt_override: { type: string }
+        config_override: { type: object }
+        dataset_ids:
+          type: array
+          items: { type: integer }
+
+    # Conversation / Message
+    Conversation:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        app_id: { type: integer }
+        user_id: { type: integer }
+        title: { type: string, nullable: true }
+        pinned: { type: boolean }
+        message_count: { type: integer }
+        last_message_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    ConversationKeysetPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Conversation" }
+        next_cursor: { type: string, nullable: true }
+        has_more: { type: boolean }
+    Message:
+      type: object
+      properties:
+        id: { type: string, description: "UUID v7" }
+        conversation_id: { type: integer }
+        app_id: { type: integer }
+        user_id: { type: integer }
+        role: { type: string, enum: [user, assistant, system, tool] }
+        content: { type: string }
+        tokens:
+          type: object
+          properties:
+            prompt: { type: integer }
+            completion: { type: integer }
+        latency_ms: { type: integer }
+        cost: { type: number }
+        error_code: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+    MessageKeysetPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Message" }
+        next_cursor: { type: string, nullable: true }
+        has_more: { type: boolean }
+    ChatStreamReq:
+      type: object
+      required: [content]
+      properties:
+        content: { type: string }
+        files:
+          type: array
+          items: { type: string, description: "file_id" }
+        dataset_ids_override:
+          type: array
+          items: { type: integer }
+        client_message_id: { type: string }
+
+    # Dataset / Document / Chunk
+    Dataset:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: string }
+        embedding_model: { type: string }
+        embedding_dim: { type: integer }
+        owner_id: { type: integer }
+        created_at: { type: string, format: date-time }
+    DatasetDetail:
+      allOf:
+        - $ref: "#/components/schemas/Dataset"
+        - type: object
+          properties:
+            document_count: { type: integer }
+            chunk_count: { type: integer }
+            size_bytes: { type: integer, format: int64 }
+    DatasetPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Dataset" }
+        total: { type: integer }
+        page: { type: integer }
+        page_size: { type: integer }
+    CreateDatasetReq:
+      type: object
+      required: [name, embedding_model, embedding_dim]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        embedding_model: { type: string }
+        embedding_dim: { type: integer }
+    Document:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        dataset_id: { type: integer }
+        filename: { type: string }
+        mime_type: { type: string }
+        size_bytes: { type: integer, format: int64 }
+        status: { type: string, enum: [pending, parsing, chunking, embedding, indexed, failed] }
+        chunk_count: { type: integer }
+        error_message: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+    DocumentPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Document" }
+        total: { type: integer }
+        page: { type: integer }
+        page_size: { type: integer }
+    DocumentChunk:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        document_id: { type: integer, format: int64 }
+        dataset_id: { type: integer }
+        content: { type: string }
+        token_count: { type: integer }
+        metadata: { type: object }
+        created_at: { type: string, format: date-time }
+    ChunkKeysetPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/DocumentChunk" }
+        next_cursor: { type: string, nullable: true }
+        has_more: { type: boolean }
+    RetrievalHit:
+      type: object
+      properties:
+        chunk_id: { type: integer, format: int64 }
+        document_id: { type: integer, format: int64 }
+        content: { type: string }
+        score: { type: number }
+
+    # MCP Tool
+    McpTool:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: string }
+        kind: { type: string, enum: [builtin, mcp, openapi] }
+        enabled: { type: boolean }
+        schema: { type: object, description: "JSON Schema(参数)" }
+        auth_config: { type: object }
+        created_at: { type: string, format: date-time }
+    CreateMcpToolReq:
+      type: object
+      required: [name, kind, schema]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        kind: { type: string, enum: [builtin, mcp, openapi] }
+        schema: { type: object }
+        auth_config: { type: object }
+
+    # Workflow
+    Workflow:
+      type: object
+      properties:
+        id: { type: integer }
+        app_id: { type: integer }
+        name: { type: string }
+        description: { type: string }
+        latest_version: { type: integer }
+        active_version: { type: integer, nullable: true }
+        created_at: { type: string, format: date-time }
+    WorkflowDetail:
+      allOf:
+        - $ref: "#/components/schemas/Workflow"
+        - type: object
+          properties:
+            dsl: { $ref: "#/components/schemas/WorkflowDSL" }
+    WorkflowPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Workflow" }
+        total: { type: integer }
+        page: { type: integer }
+        page_size: { type: integer }
+    CreateWorkflowReq:
+      type: object
+      required: [app_id, name]
+      properties:
+        app_id: { type: integer }
+        name: { type: string }
+        description: { type: string }
+        dsl: { $ref: "#/components/schemas/WorkflowDSL" }
+    WorkflowVersion:
+      type: object
+      properties:
+        workflow_id: { type: integer }
+        version: { type: integer }
+        status: { type: string, enum: [draft, active, archived] }
+        dsl: { $ref: "#/components/schemas/WorkflowDSL" }
+        created_by: { type: integer }
+        created_at: { type: string, format: date-time }
+    WorkflowDSL:
+      type: object
+      required: [nodes, edges]
+      properties:
+        nodes:
+          type: array
+          items:
+            type: object
+            required: [id, type, data]
+            properties:
+              id: { type: string }
+              type:
+                type: string
+                enum: [start, end, llm, retrieval, http, if_else, code, variable_assigner]
+              data: { type: object }
+        edges:
+          type: array
+          items:
+            type: object
+            required: [id, source, target]
+            properties:
+              id: { type: string }
+              source: { type: string }
+              target: { type: string }
+              source_handle: { type: string }
+              target_handle: { type: string }
+
+    WorkflowRunReq:
+      type: object
+      required: [inputs]
+      properties:
+        inputs: { type: object }
+        version: { type: integer, description: "默认使用 active 版本" }
+
+    WorkflowRun:
+      type: object
+      properties:
+        id: { type: string, description: "UUID v7" }
+        workflow_id: { type: integer }
+        version: { type: integer }
+        status: { type: string, enum: [running, succeeded, failed, canceled] }
+        inputs: { type: object }
+        outputs: { type: object, nullable: true }
+        error:
+          type: object
+          nullable: true
+          properties:
+            code: { type: string }
+            message: { type: string }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time, nullable: true }
+        duration_ms: { type: integer }
+    WorkflowRunDetail:
+      allOf:
+        - $ref: "#/components/schemas/WorkflowRun"
+        - type: object
+          properties:
+            steps:
+              type: array
+              items: { $ref: "#/components/schemas/WorkflowRunStep" }
+    WorkflowRunKeysetPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/WorkflowRun" }
+        next_cursor: { type: string, nullable: true }
+        has_more: { type: boolean }
+    WorkflowRunStep:
+      type: object
+      properties:
+        run_id: { type: string }
+        node_id: { type: string }
+        node_type: { type: string }
+        status: { type: string, enum: [pending, running, succeeded, failed, skipped] }
+        inputs: { type: object }
+        outputs: { type: object }
+        error:
+          type: object
+          nullable: true
+          properties:
+            code: { type: string }
+            message: { type: string }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time, nullable: true }
+
+    # File
+    FileObject:
+      type: object
+      properties:
+        id: { type: string, description: "file_xxx" }
+        filename: { type: string }
+        mime_type: { type: string }
+        size_bytes: { type: integer, format: int64 }
+        sha256: { type: string }
+        owner_id: { type: integer }
+        purpose: { type: string, enum: [message_attachment, workflow_input] }
+        created_at: { type: string, format: date-time }
