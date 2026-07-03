@@ -1,0 +1,49 @@
+# Hify 后端配置文件
+#
+# 加载顺序：内置默认值 → 本文件 → 环境变量（非空才覆盖，环境变量优先）。
+# 用法：
+#   go run ./cmd/server                      # 默认读取 configs/config.yaml
+#   go run ./cmd/server --config /path/to/config.yaml
+#   CONFIG_PATH=/etc/hify/config.yaml go run ./cmd/server
+#
+# 文件不存在时服务仍可启动（降级为「默认值 + 环境变量」），便于纯 env 部署。
+# ⚠️ 本文件是本地开发样例，禁止写入真实生产密钥；生产敏感项用环境变量注入。
+# 字段含义对照 deployments/.env.example 与 CLAUDE.md §5。
+
+# ── 应用 ─────────────────────────────────────────────
+app_env: development          # development / production
+app_host: 0.0.0.0
+app_port: 8080
+log_level: info               # debug / info / warn / error
+cors_allowed_origins:
+  - http://localhost:3000
+  - http://localhost:5173
+
+# ── Postgres（PgVector）──────────────────────────────
+# docker-compose 起的 postgres 容器；本地裸跑可改 localhost:5432
+database_url: postgres://hify:hify@172.18.0.3:5432/hify?sslmode=disable
+
+# ── Redis ────────────────────────────────────────────
+redis_url: redis://172.18.0.2:6379
+
+# ── Python 解析服务（可选）──────────────────────────
+parser_url: http://localhost:8000
+
+# ── JWT ──────────────────────────────────────────────
+# 生成安全密钥：openssl rand -hex 32
+# production 下 jwt_secret 不可为空，否则启动失败。
+jwt_secret: dev-jwt-secret-change-me
+jwt_expire_hours: 24
+
+# ── 模型供应商 API Key 加密 ─────────────────────────
+# AES-256-GCM master key，64 字符 hex（32 字节）。生成：openssl rand -hex 32
+# 缺失时 provider 域无法落库密文。生产环境务必安全备份，勿与 jwt_secret 复用。
+llm_key_encryption_key: ""
+
+# ── 文件上传 ─────────────────────────────────────────
+upload_dir: /data/uploads
+max_upload_size: 50           # MB
+
+# ── 初始管理员（可选，仅当用户表为空时生效）─────────
+initial_admin_username: ""
+initial_admin_password: ""
