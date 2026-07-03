@@ -1,0 +1,344 @@
+package chat
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/lichenglife/Hify/backend/internal/llm"
+)
+
+// ProviderModelResolver 把 app.provider_model_id 解析为「已包装装饰器的 llm.Provider + model name」。
+// 由 chat 声明,provider.Service 实现,app.go 注入。chat 不 import provider(架构矩阵 ⚠️ 经接口)。
+type ProviderModelResolver interface {
+	ResolveByModelID(ctx context.Context, modelID int64) (llm.Provider, string, error)
+}
+
+// Service 是 chat 域核心编排:会话管理 / 上下文拼接 / 流式响应 / 消息存储。
+type Service struct {
+	repo             *repo
+	providerResolver ProviderModelResolver
+	logger           *slog.Logger
+}
+
+// Option 是 NewService 的可选项。
+type Option func(*Service)
+
+// WithLogger 注入结构化日志器。
+func WithLogger(l *slog.Logger) Option {
+	return func(s *Service) { s.logger = l }
+}
+
+// NewService 装配 chat 域 service。db 必填;resolver 由 app.go 注入 provider.Service。
+func NewService(db *gorm.DB, resolver ProviderModelResolver, opts ...Option) *Service {
+	s := &Service{repo: newRepo(db), providerResolver: resolver}
+	for _, o := range opts {
+		o(s)
+	}
+	if s.logger == nil {
+		s.logger = slog.Default()
+	}
+	return s
+}
+
+// ── apps + 会话管理 ──────────────────────────────────────────────
+
+// CreateApp 阶段0 admin 建 chat app。type 强制 chat、provider_model_id 必填。
+func (s *Service) CreateApp(ctx context.Context, ownerID int64, req CreateAppReq) (*App, error) {
+	if req.Type != AppTypeChat {
+		return nil, ErrInvalidAppType
+	}
+	if req.ProviderModelID == nil || *req.ProviderModelID <= 0 {
+		return nil, ErrNoModel
+	}
+	a := &App{
+		Name:            req.Name,
+		Type:            req.Type,
+		Description:     req.Description,
+		ProviderModelID: req.ProviderModelID,
+		SystemPrompt:    req.SystemPrompt,
+		Config:          map[string]any{},
+		OwnerID:         ownerID,
+	}
+	if err := s.repo.CreateApp(ctx, a); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+// ListApps 列 app;typeFilter 非空时过滤。
+func (s *Service) ListApps(ctx context.Context, typeFilter *AppType) ([]App, error) {
+	return s.repo.ListApps(ctx, typeFilter)
+}
+
+// CreateConversation 在 app 下建会话。校验 app 存在且 type=chat。
+func (s *Service) CreateConversation(ctx context.Context, appID, userID int64, req CreateConversationReq) (*Conversation, error) {
+	a, err := s.repo.GetAppByID(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	if a.Type != AppTypeChat {
+		return nil, ErrInvalidAppType
+	}
+	c := &Conversation{AppID: appID, UserID: userID, Title: req.Title}
+	if err := s.repo.CreateConversation(ctx, c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// ListConversations 列当前用户在 app 下的会话(admin 见全部)。返回 (items, hasMore, nextCursor)。
+func (s *Service) ListConversations(ctx context.Context, appID, userID int64, isAdmin bool, limit int, cursorStr string) ([]Conversation, bool, *string, error) {
+	var cur *cursor
+	if cursorStr != "" {
+		c, err := decodeCursor(cursorStr)
+		if err != nil {
+			return nil, false, nil, err
+		}
+		cur = c
+	}
+	cs, hasMore, err := s.repo.ListConversationsByApp(ctx, appID, userID, isAdmin, limit, cur)
+	if err != nil {
+		return nil, false, nil, err
+	}
+	var next *string
+	if hasMore && len(cs) > 0 {
+		nc, err := encodeCursor(cs[len(cs)-1].CreatedAt, cs[len(cs)-1].ID)
+		if err != nil {
+			return nil, false, nil, err
+		}
+		next = &nc
+	}
+	return cs, hasMore, next, nil
+}
+
+// DeleteConversation 硬删 + CASCADE messages。仅 owner 或 admin。
+func (s *Service) DeleteConversation(ctx context.Context, id, userID int64, isAdmin bool) error {
+	c, err := s.repo.GetConversationByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !isAdmin && c.UserID != userID {
+		return ErrForbidden
+	}
+	return s.repo.DeleteConversation(ctx, id)
+}
+
+// ListMessages 列会话消息(keyset 正序)。仅 owner 或 admin。
+func (s *Service) ListMessages(ctx context.Context, convID, userID int64, isAdmin bool, limit int, cursorStr string) ([]Message, bool, *string, error) {
+	c, err := s.repo.GetConversationByID(ctx, convID)
+	if err != nil {
+		return nil, false, nil, err
+	}
+	if !isAdmin && c.UserID != userID {
+		return nil, false, nil, ErrForbidden
+	}
+	var cur *cursor
+	if cursorStr != "" {
+		cu, err := decodeCursor(cursorStr)
+		if err != nil {
+			return nil, false, nil, err
+		}
+		cur = cu
+	}
+	ms, hasMore, err := s.repo.ListMessagesByConversation(ctx, convID, limit, cur)
+	if err != nil {
+		return nil, false, nil, err
+	}
+	var next *string
+	if hasMore && len(ms) > 0 {
+		nc, err := encodeCursor(ms[len(ms)-1].CreatedAt, ms[len(ms)-1].ID)
+		if err != nil {
+			return nil, false, nil, err
+		}
+		next = &nc
+	}
+	return ms, hasMore, next, nil
+}
+
+// ── 流式响应 + 消息存储 ──────────────────────────────────────────
+
+// historyLimit 上下文拼接的最大历史条数(阶段1 决策:按条数 N=20)。
+const historyLimit = 20
+
+// StreamChat 流式对话。
+// 流前(同步)返回 error → handler HTTP envelope;流内事件经 channel(message/done/error)。
+func (s *Service) StreamChat(ctx context.Context, convID int64, content string, userID int64, isAdmin bool, datasetIDs []int64) (<-chan StreamEvent, error) {
+	// ── 流前:校验 + 存 user msg + 拼上下文 + 预存 assistant msg + 解析 provider ──
+	conv, err := s.repo.GetConversationByID(ctx, convID)
+	if err != nil {
+		return nil, err
+	}
+	if !isAdmin && conv.UserID != userID {
+		return nil, ErrForbidden
+	}
+	app, err := s.repo.GetAppByID(ctx, conv.AppID)
+	if err != nil {
+		return nil, err
+	}
+	if app.Type != AppTypeChat {
+		return nil, ErrInvalidAppType
+	}
+	if app.ProviderModelID == nil {
+		return nil, ErrNoModel
+	}
+	if s.providerResolver == nil {
+		return nil, ErrNoModel
+	}
+
+	// dataset_ids 阶段0 接收但忽略(留 P0-RAG-008)。
+	if len(datasetIDs) > 0 {
+		s.logger.Info("rag not implemented, dataset_ids ignored", "dataset_ids", datasetIDs)
+	}
+
+	// 存 user message + 更新 last_message_at(事务)。
+	userMsg := &Message{
+		ConversationID: convID,
+		AppID:          conv.AppID,
+		UserID:         userID,
+		Role:           RoleUser,
+		Content:        content,
+	}
+	if err := s.repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		txRepo := s.repo.WithTx(tx)
+		if err := txRepo.CreateMessage(ctx, userMsg); err != nil {
+			return err
+		}
+		return txRepo.TouchConversation(ctx, convID)
+	}); err != nil {
+		return nil, err
+	}
+
+	// 拼上下文(system_prompt + 最近20条,含刚存的 user msg)。
+	msgs := s.assembleContext(ctx, convID, app)
+
+	// 预存 assistant message(content='')拿 msg_id(阶段1 决策)。
+	asst := &Message{
+		ConversationID: convID,
+		AppID:          conv.AppID,
+		UserID:         userID,
+		Role:           RoleAssistant,
+		Content:        "",
+	}
+	if err := s.repo.CreateMessage(ctx, asst); err != nil {
+		return nil, err
+	}
+
+	// 解析 provider(经接口)→ 已装饰 llm.Provider + model name。
+	llmProv, modelName, err := s.providerResolver.ResolveByModelID(ctx, *app.ProviderModelID)
+	if err != nil {
+		return nil, err
+	}
+
+	// ── 流内:goroutine 产事件 ──
+	ch := make(chan StreamEvent, 16)
+	go func() {
+		defer close(ch)
+		start := time.Now()
+		var sb strings.Builder
+		var usage llm.Usage
+
+		stream, err := llmProv.StreamChat(ctx, llm.ChatReq{Model: modelName, Messages: msgs})
+		if err != nil {
+			s.finishWithError(ctx, asst.ID, "", start, err, ch)
+			return
+		}
+		defer stream.Close()
+
+		for {
+			select {
+			case <-ctx.Done():
+				// 客户端中断:保留累积 content,无 error_code(阶段1 决策)。
+				_ = s.repo.FinishMessage(ctx, asst.ID, sb.String(), 0, 0, msSince(start), nil)
+				return
+			default:
+			}
+			chunk, err := stream.Recv()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				s.finishWithError(ctx, asst.ID, sb.String(), start, err, ch)
+				return
+			}
+			if chunk.Delta != "" {
+				sb.WriteString(chunk.Delta)
+				ch <- StreamEvent{Type: "message", Data: MessageDelta{Delta: chunk.Delta, MessageID: asst.ID}}
+			}
+			if chunk.Usage != nil {
+				usage = *chunk.Usage
+			}
+		}
+		_ = s.repo.FinishMessage(ctx, asst.ID, sb.String(), usage.PromptTokens, usage.CompletionTokens, msSince(start), nil)
+		_ = s.repo.TouchConversation(ctx, convID)
+		ch <- StreamEvent{Type: "done", Data: StreamDone{
+			MessageID: asst.ID,
+			Tokens:    Tokens{Prompt: usage.PromptTokens, Completion: usage.CompletionTokens},
+		}}
+	}()
+	return ch, nil
+}
+
+// finishWithError 流内失败:UPDATE assistant msg(error_code,保留已累积 content)+ 发 error 事件。
+func (s *Service) finishWithError(ctx context.Context, msgID int64, accumulated string, start time.Time, err error, ch chan<- StreamEvent) {
+	code := classifyErr(err)
+	_ = s.repo.FinishMessage(ctx, msgID, accumulated, 0, 0, msSince(start), &code)
+	ch <- StreamEvent{Type: "error", Data: StreamError{Code: code, Message: err.Error()}}
+}
+
+func msSince(start time.Time) int { return int(time.Since(start).Milliseconds()) }
+
+// assembleContext 组装 LLM 输入:system_prompt(非空时置顶)+ 最近 N 条历史(正序,含当前 user msg)。
+func (s *Service) assembleContext(ctx context.Context, convID int64, app *App) []llm.Message {
+	ms, err := s.repo.RecentMessages(ctx, convID, historyLimit)
+	if err != nil {
+		s.logger.Warn("load history failed, send prompt without history", "err", err, "conv", convID)
+		ms = nil
+	}
+	var out []llm.Message
+	if app.SystemPrompt != "" {
+		out = append(out, llm.Message{Role: llm.RoleSystem, Content: app.SystemPrompt})
+	}
+	for i := range ms {
+		out = append(out, llm.Message{Role: llm.Role(ms[i].Role), Content: ms[i].Content})
+	}
+	return out
+}
+
+// classifyErr 把 llm.Error / 网络错误 映射为 SSE error 事件 code(契约 §9)。
+func classifyErr(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, llm.ErrStreamIdleTimeout) {
+		return "llm_timeout"
+	}
+	var le *llm.Error
+	if errors.As(err, &le) {
+		if le.Status == 429 {
+			return "llm_rate_limited"
+		}
+		if le.Status >= 500 || le.Status == 0 {
+			return "provider_unavailable"
+		}
+	}
+	return "provider_unavailable"
+}
+
+// ── provider.ReferenceChecker 实现(provider 域反向询问引用) ────
+//
+// chat.Service 结构化满足 provider.ReferenceChecker(不 import provider,Go duck typing)。
+// app.go 把 chatSvc 经 provider.SetReferenceChecker 注入。
+
+// ModelInUse 判定是否有未软删 app 引用该 model(provider.DeleteModel 调)。
+func (s *Service) ModelInUse(ctx context.Context, modelID int64) (bool, error) {
+	return s.repo.AppReferencesModel(ctx, modelID)
+}
+
+// ProviderInUse 阶段0:chat 不读 provider_models,无法直接判断;返回 false,
+// 由 provider.DeleteModel 逐 model ModelInUse 兜底(引用中的 model 删 → 409)。
+func (s *Service) ProviderInUse(ctx context.Context, providerID int64) (bool, error) {
+	return false, nil
+}

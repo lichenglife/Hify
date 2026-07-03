@@ -8,6 +8,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 
+	"github.com/lichenglife/Hify/backend/internal/chat"
 	"github.com/lichenglife/Hify/backend/internal/platform/config"
 	"github.com/lichenglife/Hify/backend/internal/platform/crypto"
 	"github.com/lichenglife/Hify/backend/internal/platform/middleware"
@@ -29,6 +30,7 @@ type App struct {
 	*gin.Engine
 	userSvc     *user.Service
 	providerSvc *provider.Service
+	chatSvc     *chat.Service
 }
 
 // NewApp 构造一个最小可启动的 App 实例。
@@ -67,6 +69,13 @@ func NewApp(deps Deps) *App {
 			opts = append(opts, provider.WithKeyEncryptor(enc))
 		}
 		app.providerSvc = provider.NewService(deps.DB, opts...)
+		// chat 域:依赖 provider(经 ProviderModelResolver 接口)+ DB。
+		// 装配循环:chat 需要 provider,provider 需要 chat 作 ReferenceChecker;
+		// 先建 provider(Noop refs),再建 chat,最后回填 provider 的 refs。
+		app.chatSvc = chat.NewService(deps.DB, app.providerSvc,
+			chat.WithLogger(deps.Logger),
+		)
+		app.providerSvc.SetReferenceChecker(app.chatSvc)
 	}
 
 	registerRoutes(app)

@@ -10,6 +10,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 
+	"github.com/lichenglife/Hify/backend/internal/chat"
 	"github.com/lichenglife/Hify/backend/internal/platform/httpx"
 	"github.com/lichenglife/Hify/backend/internal/provider"
 	"github.com/lichenglife/Hify/backend/internal/user"
@@ -23,18 +24,34 @@ func registerRoutes(app *App) {
 	api := app.Group("/api")
 	if app.userSvc != nil {
 		user.NewHandler(app.userSvc).Register(api)
-	}
-
-	// 模型供应商域:仅 admin。auth + admin 守卫在 router.go(组装根)装配,
-	// provider 域本身不 import user(架构矩阵 §12)。
-	if app.userSvc != nil && app.providerSvc != nil {
 		auth := user.NewHandler(app.userSvc).AuthRequired()
+
+		// admin 组:auth + requireAdmin(组装根可 import user,守卫不放 platform/middleware)。
 		admin := api.Group("")
 		admin.Use(auth, requireAdmin())
-		provider.NewHandler(
-			app.providerSvc,
-			provider.WithUserIDGetter(user.CurrentUserID),
-		).Register(admin)
+
+		// 模型供应商域:仅 admin。provider 域本身不 import user(架构矩阵 §12)。
+		if app.providerSvc != nil {
+			provider.NewHandler(
+				app.providerSvc,
+				provider.WithUserIDGetter(user.CurrentUserID),
+			).Register(admin)
+		}
+
+		// chat 域:POST /apps 仅 admin;GET /apps、conversations、messages、stream 为 auth。
+		if app.chatSvc != nil {
+			ch := chat.NewHandler(app.chatSvc,
+				chat.WithUserIDGetter(user.CurrentUserID),
+				chat.WithIsAdmin(func(c *gin.Context) bool {
+					role, ok := user.CurrentUserRole(c)
+					return ok && role == user.RoleAdmin
+				}),
+			)
+			authGroup := api.Group("")
+			authGroup.Use(auth)
+			ch.Register(authGroup)
+			ch.RegisterAdmin(admin)
+		}
 	}
 }
 
