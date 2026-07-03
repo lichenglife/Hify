@@ -8,8 +8,8 @@ export const conversations: Conversation[] = [
 
 export const messages: Record<number, Message[]> = {
   101: [
-    { id: 'm1', conversation_id: 101, app_id: 1, user_id: 1, role: 'user', content: 'Hify 是什么?', tokens: { prompt: 8, completion: 0 }, created_at: '2026-07-01T00:55:00Z' },
-    { id: 'm2', conversation_id: 101, app_id: 1, user_id: 1, role: 'assistant', content: 'Hify 是一个面向团队内部的、可本地部署的 AI Agent 开发平台。', tokens: { prompt: 12, completion: 30 }, latency_ms: 820, created_at: '2026-07-01T01:00:00Z' },
+    { id: 101, conversation_id: 101, app_id: 1, user_id: 1, role: 'user', content: 'Hify 是什么?', tokens: { prompt: 8, completion: 0 }, created_at: '2026-07-01T00:55:00Z' },
+    { id: 102, conversation_id: 101, app_id: 1, user_id: 1, role: 'assistant', content: 'Hify 是一个面向团队内部的、可本地部署的 AI Agent 开发平台。', tokens: { prompt: 12, completion: 30 }, latency_ms: 820, created_at: '2026-07-01T01:00:00Z' },
   ],
   102: [],
 }

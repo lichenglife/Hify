@@ -21,7 +21,7 @@ export function err(code: string, message: string, status: number) {
 
 export function sseStream(opts: {
   text: string
-  messageId?: string
+  messageId?: number
   onToken?: () => void
 }): Response {
   const encoder = new TextEncoder()
@@ -29,10 +29,10 @@ export function sseStream(opts: {
     async start(controller) {
       const chunks = opts.text.split('')
       for (const ch of chunks) {
-        controller.enqueue(encoder.encode(`event: message\ndata: ${JSON.stringify({ delta: ch })}\n\n`))
+        controller.enqueue(encoder.encode(`event: message\ndata: ${JSON.stringify({ delta: ch, message_id: opts.messageId })}\n\n`))
         await new Promise((r) => setTimeout(r, 25))
       }
-      controller.enqueue(encoder.encode(`event: done\ndata: ${JSON.stringify({ message_id: opts.messageId ?? 'm_new', tokens: { prompt: 10, completion: chunks.length } })}\n\n`))
+      controller.enqueue(encoder.encode(`event: done\ndata: ${JSON.stringify({ message_id: opts.messageId ?? 0, tokens: { prompt: 10, completion: chunks.length } })}\n\n`))
       controller.close()
     },
   })

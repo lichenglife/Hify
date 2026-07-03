@@ -24,7 +24,7 @@ export const conversationsHandlers = [
     const list = messages[Number(params.id)] ?? []
     return ok(keyset(list, Number(url.searchParams.get('limit') ?? 50), url.searchParams.get('cursor') ?? undefined))
   }),
-  http.post('/api/conversations/:id/chat/stream', () => sseStream({ text: cannedReply, messageId: 'm_new' })),
-  http.post('/api/conversations/:id/regenerate/stream', () => sseStream({ text: cannedReply, messageId: 'm_new' })),
+  http.post('/api/conversations/:id/chat/stream', () => sseStream({ text: cannedReply, messageId: Date.now() })),
+  http.post('/api/conversations/:id/regenerate/stream', () => sseStream({ text: cannedReply, messageId: Date.now() })),
   http.post('/api/conversations/:id/stop', () => noContent()),
 ]

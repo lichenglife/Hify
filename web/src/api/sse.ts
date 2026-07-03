@@ -2,11 +2,11 @@ import { fetchEventSource } from '@microsoft/fetch-event-source'
 import { useAuthStore } from '../stores/auth'
 
 export interface StreamHandlers {
-  onMessage?: (data: { delta: string; message_id?: string }) => void
+  onMessage?: (data: { delta: string; message_id?: number }) => void
   onUsage?: (data: { prompt: number; completion: number }) => void
   onToolCall?: (data: { tool_id: number; name: string; args: unknown; result?: unknown }) => void
   onRetrieval?: (data: { hits: { chunk_id: number; document_id: number; content: string; score: number }[] }) => void
-  onDone?: (data: { message_id?: string; tokens?: { prompt: number; completion: number } }) => void
+  onDone?: (data: { message_id?: number; tokens?: { prompt: number; completion: number } }) => void
   onError?: (data: { code: string; message: string }) => void
 }
 

@@ -5,17 +5,25 @@ import { streamPost } from './sse'
 export interface KeysetResp<T> { items: T[]; next_cursor: string | null; has_more: boolean }
 
 export interface Conversation {
-  id: number; app_id: number; user_id: number; title: string | null; pinned: boolean
-  message_count: number; last_message_at: string | null; created_at: string
+  id: number; app_id: number; user_id: number
+  title: string | null; last_message_at: string | null; created_at: string
+  // 阶段0 后端 ConversationResp 不返回;可选保留供 mock/MVP 使用。
+  pinned?: boolean; message_count?: number
 }
 export interface Message {
-  id: string; conversation_id: number; app_id: number; user_id: number
-  role: 'user' | 'assistant' | 'system' | 'tool'; content: string
+  id: number
+  role: 'user' | 'assistant' | 'system' | 'tool'
+  content: string
   tokens?: { prompt: number; completion: number }
-  latency_ms?: number; cost?: number; error_code?: string | null; created_at: string
+  error_code?: string | null
+  created_at: string
+  // 阶段0 后端 MessageResp 不返回;可选保留供 logs 页(MVP)与 mock 使用。
+  conversation_id?: number; app_id?: number; user_id?: number
+  latency_ms?: number; cost?: number
 }
 export interface ChatStreamReq {
-  content: string; files?: string[]; dataset_ids_override?: number[]; client_message_id?: string
+  content: string
+  dataset_ids?: number[]
 }
 
 export async function listConversations(params: { app_id?: number; limit?: number; cursor?: string } = {}): Promise<KeysetResp<Conversation>> {

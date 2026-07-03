@@ -28,14 +28,6 @@
         <el-button :disabled="!streaming" @click="stop">停止</el-button>
       </div>
     </div>
-
-    <div class="col-right">
-      <div class="col-header"><span>知识库</span></div>
-      <el-select v-model="selectedDatasetIds" multiple filterable placeholder="选择知识库(RAG)" style="width:100%">
-        <el-option v-for="d in datasets" :key="d.id" :label="d.name" :value="d.id" />
-      </el-select>
-      <el-alert type="info" :closable="false" show-icon style="margin-top:12px">选择知识库后,消息将先检索相关片段拼入 Prompt。</el-alert>
-    </div>
   </div>
 </template>
 
@@ -45,20 +37,17 @@ import { ElMessage } from 'element-plus'
 import MarkdownView from '@/components/MarkdownView.vue'
 import { listApps, type App } from '@/api/apps'
 import { listConversations, createConversation, listMessages, type Conversation, type Message } from '@/api/conversations'
-import { listDatasets, type Dataset } from '@/api/datasets'
 import { useStreamChat } from '@/composables/useStreamChat'
 import { formatDateTime } from '@/utils/format'
 
 const { streaming, send, stop } = useStreamChat()
-const apps = ref<App[]>([]); const datasets = ref<Dataset[]>([])
+const apps = ref<App[]>([])
 const conversations = ref<Conversation[]>([]); const currentMessages = ref<Message[]>([])
 const selectedAppId = ref<number | null>(null); const currentConvId = ref<number | null>(null)
-const selectedDatasetIds = ref<number[]>([])
 const input = ref(''); const pendingText = ref(''); const msgList = ref<HTMLElement | null>(null)
 
 async function load() {
   apps.value = (await listApps({ type: 'chat' })).items
-  datasets.value = (await listDatasets()).items
   if (apps.value.length) { selectedAppId.value = apps.value[0].id; await loadConvs() }
 }
 async function loadConvs() {
@@ -79,11 +68,11 @@ async function onNewConv() {
 async function onSend() {
   if (!currentConvId.value || !input.value.trim()) return
   const content = input.value; input.value = ''
-  currentMessages.value.push({ id: 'tmp_' + Date.now(), conversation_id: currentConvId.value, app_id: selectedAppId.value ?? 0, user_id: 1, role: 'user', content, created_at: new Date().toISOString() })
+  currentMessages.value.push({ id: Date.now(), role: 'user', content, created_at: new Date().toISOString() })
   pendingText.value = ''
-  send(currentConvId.value, { content, dataset_ids_override: selectedDatasetIds.value.length ? selectedDatasetIds.value : undefined }, {
+  send(currentConvId.value, { content }, {
     onMessage: (d) => { pendingText.value += d.delta; void scrollBottom() },
-    onDone: () => { currentMessages.value.push({ id: 'm_' + Date.now(), conversation_id: currentConvId.value!, app_id: selectedAppId.value ?? 0, user_id: 1, role: 'assistant', content: pendingText.value, created_at: new Date().toISOString() }); pendingText.value = '' },
+    onDone: (d) => { currentMessages.value.push({ id: d.message_id ?? Date.now(), role: 'assistant', content: pendingText.value, created_at: new Date().toISOString() }); pendingText.value = '' },
     onError: (e) => ElMessage.error(e.message),
   })
 }
