@@ -187,17 +187,19 @@
 > - LLM SDK 引入但**全部关闭其自带的可靠性逻辑**（重试 / 超时 / 限流回退），Retry/Timeout/Breaker/Bulkhead/Metrics 装饰器是唯一入口。
 > - API Key 加密 master 走独立 env 变量 `LLM_KEY_ENCRYPTION_KEY`，启动 fail-fast，禁止 fallback 到明文。
 
-- [ ] P0-LLM-001 定义 LLM 抽象与接口骨架
+- [x] P0-LLM-001 定义 LLM 抽象与接口骨架
   - 产出：`internal/llm/provider.go`（Provider interface：Chat / StreamChat / Embedding / Ping）、`types.go`（Message / Tool / ChatReq / ChatResp / StreamChunk）、`errors.go`（Error + IsRetryable）、`httpclient.go`（三层超时 http.Client 工厂）、`idletimeout.go`（流式 idle reader）。
   - 依赖：P0-BE-002A。
   - 验收：包内仅有接口与基础设施，无具体厂商实现；`go test ./internal/llm/...` 通过；接口不被业务域直接使用。
   - 参考：`.claude/llm-reliability.md` §1、§2.2、§2.3。
+  - 完成记录：`provider.go`/`types.go`/`errors.go`/`httpclient.go`/`idletimeout.go` 随 feat(be) 业务域提交落地；`go test ./internal/llm/...` 与 `go vet ./...` 通过。包内仅接口与基础设施,业务域经 `provider.Service.Get` 间接消费,不直接依赖 llm 接口。
 
-- [ ] P0-LLM-001a 实现 OpenAI 兼容裸 Provider
+- [x] P0-LLM-001a 实现 OpenAI 兼容裸 Provider
   - 产出：`internal/llm/openai.go`，封装 `sashabaranov/go-openai`，实现 Chat / StreamChat / Embedding / Ping；SDK 自带重试与超时**显式关闭**；SDK 错误翻译为 `llm.Error`。
   - 依赖：P0-LLM-001。
   - 验收：单元测试覆盖错误翻译（401/429/5xx/超时/网络）；可通过 mock server 验证流式拼接；可对接 OpenAI 真实 endpoint。
   - 参考：`.claude/llm-reliability.md` §2.3 错误分类表、§5 SDK 注入约束。
+  - 完成记录：`openai.go` 随 feat(be) 业务域提交落地,单元测试覆盖错误翻译(401/429/5xx/超时/网络)与流式拼接。已知 backlog(详见 P0-LLM-002 完成记录):go-openai v1.41.2 `handleErrorResp` 丢弃响应 header,适配器无法从 SDK 错误填充 `Error.RetryAfter`(429 时恒为 0);retry 装饰器在 `RetryAfter>0` 时已正确优先采用。修复需在注入的 `*http.Client.Transport` 上包 RoundTripper 解析 `Retry-After` 并经 ctx 传入 `translateError`。
 
 - [x] P0-LLM-002 实现 LLM 可靠性装饰器栈
   - 产出：`retry.go` / `breaker.go`（sony/gobreaker）/ `bulkhead.go` / `timeout.go` / `metrics.go`(slog) / `decorate.go`(`WrapWithReliability`)。
