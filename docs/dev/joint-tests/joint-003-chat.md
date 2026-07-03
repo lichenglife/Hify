@@ -71,12 +71,7 @@
 
 ## 5. 已知限制 / 留待事项
 
-1. **成功流式(message+done)未实测**:本环境无真实 LLM key,OpenAI 端点不可达(dial tcp i/o timeout),流式以 `event:error` 收尾。成功路径(message chunks → done + tokens)需配真 key 重跑:
-   ```bash
-   API_KEY=sk-真key BASE_URL=https://api.deepseek.com/v1 bash 04-provider-create.sh
-   bash 06-chat-app-create.sh && bash 07-chat-stream.sh
-   ```
-   预期:`event:message` 逐字 + `event:done`{message_id, tokens};assistant msg content 回填、tokens/latency 落库。
+1. **成功流式(message+done)已验证(real DeepSeek)**:配真 key(provider "DeepSeek" id=9, model "deepseek-v4-pro" id=7, app "deepseek知识问答" id=2)后,`POST /chat/stream` 返回 25 个 `event:message` 逐字 + `event:done`{message_id:4, tokens:{prompt:26, completion:1098}},HTTP 200;assistant msg content 回填、tokens 落库。DeepSeek 默认在流末帧返回 usage,`include_usage` backlog 不影响。
 2. **`include_usage` 未开**:`openaiProvider.buildSDKReq` 流式未设 `StreamOptions.IncludeUsage`,OpenAI 末帧不发 usage → done 事件 tokens 可能 0(DeepSeek 多数默认发)。已记入 chat 设计文档 backlog。
 3. **浏览器端流式**:前端已对齐(P0-WEB-005,commit 410c601),可先用 MSW dev 模式冒烟 UI 流(逐字+Markdown);接真后端+真 key 后做完整浏览器流式验收。
 4. **logs 页** `/messages` 端点 stage0 后端未实现(MVP-LOG-001),前端 logs 页对真后端会 404,属预期。
@@ -86,8 +81,8 @@
 - [x] smoke 脚本 06/07 端到端跑通(错误路径)
 - [x] 消息入库可查(user + assistant error_code)
 - [x] SSE 管道通(200 + event 行 + 流内错误)
-- [ ] 成功流式(message+done)— 待真 LLM key
-- [ ] 浏览器完整流式对话 — 待真 LLM key + 浏览器联调
+- [x] 成功流式(message+done)— real DeepSeek 25 message + done tokens 落库
+- [ ] 浏览器完整流式对话 — 待 pnpm dev(VITE_USE_MOCK=false)联调
 
 ## 7. 参考
 

@@ -281,7 +281,7 @@
   - 依赖：P0-CHAT-002。
   - 验收：客户端断开后 LLM 流停止；生产者关闭 channel；Caddy 配置支持 flush。
   - 参考：`.claude/api-standard.md`、`.claude/llm-reliability.md`
-  - 完成记录：`POST /api/conversations/:id/chat/stream` Gin SSE(c.Stream+c.SSEvent+flush+ctx.Done);预存 assistant msg 拿 msg_id;流前 HTTP envelope/流内 event:error;客户端中断保留累积 content。smoke 07 验证 200+SSE event+error_code 落库(错误路径);成功流式(message+done)待真 LLM key,Caddy flush 已配(`flush_interval -1`)。
+  - 完成记录：`POST /api/conversations/:id/chat/stream` Gin SSE(c.Stream+c.SSEvent+flush+ctx.Done);预存 assistant msg 拿 msg_id;流前 HTTP envelope/流内 event:error;客户端中断保留累积 content。smoke 07 验证 200+SSE event+error_code 落库(错误路径);成功流式已验证(real DeepSeek:25 message + done tokens 落库),Caddy flush 已配(`flush_interval -1`)。
 
 - [ ] P0-WEB-005 实现聊天页面
   - 产出：会话列表、消息列表、输入框、SSE 流式展示、错误态展示。
@@ -295,7 +295,7 @@
   - 依赖：P0-CONTRACT-002、P0-WEB-005。
   - 验收：通过浏览器完成登录后流式聊天；消息入库可查。
   - 参考：`.claude/api-standard.md`
-  - 进度(2026-07-03):smoke 06/07 端到端跑通(错误路径),消息入库可查 ✓;联调记录 `docs/dev/joint-tests/joint-003-chat.md`。浏览器流式 + 成功路径(message+done)待真 LLM key。
+  - 进度(2026-07-03):smoke 06/07 端到端跑通(错误路径),消息入库可查 ✓;联调记录 `docs/dev/joint-tests/joint-003-chat.md`。API 成功路径 ✓(real DeepSeek 25 message + done tokens);浏览器流式待 pnpm dev(VITE_USE_MOCK=false)联调。
 
 ---
 
