@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(disown)",
+      "Bash(sudo -u postgres /usr/bin/pg_ctl -D /var/lib/pgsql/data status)",
+      "Bash(sudo -u postgres /usr/bin/pg_ctl -D /var/lib/pgsql/data -l /tmp/pg.log start)",
+      "Bash(sudo -u postgres psql -h 127.0.0.1 -d hify -c \"SELECT current_user;\")",
+      "Bash(DATABASE_URL=\"postgres://hify:hify@127.0.0.1:5432/hify?sslmode=disable\" go run ./cmd/migrate up)",
+      "Bash(DATABASE_URL=\"postgres://hify:hify@127.0.0.1:5432/hify?sslmode=disable\" go run ./cmd/migrate status)",
+      "Bash(sudo -u postgres psql -h 127.0.0.1 -d hify -c \"DELETE FROM schema_migrations;\")",
+      "Bash(sudo -u postgres psql -h 127.0.0.1 -d hify -c \"INSERT INTO schema_migrations \\(version, dirty\\) VALUES \\(1, false\\);\")",
+      "Bash(sudo -u postgres psql -h 127.0.0.1 -d hify -c \"\\\\d users\")",
+      "Bash(HIFY_PASSWORD=admin12345 bash docs/dev/api-smoke/01-auth-login.sh)",
+      "Bash(bash docs/dev/api-smoke/02-me.sh)"
+    ]
+  }
+}
