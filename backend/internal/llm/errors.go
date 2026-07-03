@@ -77,6 +77,8 @@ var (
 	ErrResolveModelNotFound = errors.New("llm: provider model not found")
 	// ErrResolveModelDisabled provider_model 存在但 enabled=false。
 	ErrResolveModelDisabled = errors.New("llm: provider model disabled")
+	// ErrResolveModelNotEmbedding model 存在但 capability != embedding(rag 创建 dataset 时校验)。
+	ErrResolveModelNotEmbedding = errors.New("llm: provider model is not an embedding model")
 	// ErrResolveProviderDisabled 所属 provider 被禁用或软删。
 	ErrResolveProviderDisabled = errors.New("llm: provider disabled")
 )

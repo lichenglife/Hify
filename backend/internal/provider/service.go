@@ -172,6 +172,56 @@ func (s *Service) ResolveByModelID(ctx context.Context, modelID int64) (llm.Prov
 	return prov, m.ModelName, nil
 }
 
+// ResolveEmbeddingModel 按 model_id 解析 embedding 模型:校验 capability=embedding + enabled,
+// 返回「已装饰 llm.Provider + model name + dim」。由 rag 域的 EmbeddingModelResolver 接口消费
+// (app.go 注入 provider.Service)。与 ResolveByModelID 的区别:多校验 embedding 能力 + 返回 dim。
+func (s *Service) ResolveEmbeddingModel(ctx context.Context, modelID int64) (llm.Provider, string, int, error) {
+	m, err := s.repo.GetModelByID(ctx, modelID)
+	if err != nil {
+		if errors.Is(err, ErrModelNotFound) || errors.Is(err, ErrProviderNotFound) {
+			return nil, "", 0, llm.ErrResolveModelNotFound
+		}
+		return nil, "", 0, err
+	}
+	if m.Capability != CapabilityEmbedding {
+		return nil, "", 0, llm.ErrResolveModelNotEmbedding
+	}
+	if !m.Enabled {
+		return nil, "", 0, llm.ErrResolveModelDisabled
+	}
+	if m.EmbeddingDim == nil || *m.EmbeddingDim <= 0 {
+		return nil, "", 0, llm.ErrResolveModelNotEmbedding
+	}
+	p, err := s.repo.GetProviderByID(ctx, m.ProviderID)
+	if err != nil {
+		if errors.Is(err, ErrProviderNotFound) {
+			return nil, "", 0, llm.ErrResolveProviderDisabled
+		}
+		return nil, "", 0, err
+	}
+	prov, err := s.Get(ctx, p.Name)
+	if err != nil {
+		if errors.Is(err, ErrProviderDisabled) || errors.Is(err, ErrProviderNotFound) {
+			return nil, "", 0, llm.ErrResolveProviderDisabled
+		}
+		return nil, "", 0, err
+	}
+	return prov, m.ModelName, *m.EmbeddingDim, nil
+}
+
+// ModelName 按 model_id 取 model_name(轻量,不建 llm.Provider client)。
+// 供 rag 域构建 DatasetResp 展示用(经 EmbeddingModelResolver 接口,app.go 注入)。
+func (s *Service) ModelName(ctx context.Context, modelID int64) (string, error) {
+	m, err := s.repo.GetModelByID(ctx, modelID)
+	if err != nil {
+		if errors.Is(err, ErrModelNotFound) || errors.Is(err, ErrProviderNotFound) {
+			return "", llm.ErrResolveModelNotFound
+		}
+		return "", err
+	}
+	return m.ModelName, nil
+}
+
 // buildRawProvider 按 provider.Type 构造裸客户端。
 // 当前实现 openai_compat;anthropic/gemini 适配器在 MVP 第 2 月,届时在此分支扩展。
 func (s *Service) buildRawProvider(p *Provider, apiKey string) (llm.Provider, error) {

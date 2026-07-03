@@ -13,6 +13,7 @@ import (
 	"github.com/lichenglife/Hify/backend/internal/chat"
 	"github.com/lichenglife/Hify/backend/internal/platform/httpx"
 	"github.com/lichenglife/Hify/backend/internal/provider"
+	"github.com/lichenglife/Hify/backend/internal/rag"
 	"github.com/lichenglife/Hify/backend/internal/user"
 )
 
@@ -51,6 +52,18 @@ func registerRoutes(app *App) {
 			authGroup.Use(auth)
 			ch.Register(authGroup)
 			ch.RegisterAdmin(admin)
+
+			// rag 域:datasets/documents 全 auth(创建/上传/删除 owner 或 admin)。
+			if app.ragSvc != nil {
+				rh := rag.NewHandler(app.ragSvc,
+					rag.WithUserIDGetter(user.CurrentUserID),
+					rag.WithIsAdmin(func(c *gin.Context) bool {
+						role, ok := user.CurrentUserRole(c)
+						return ok && role == user.RoleAdmin
+					}),
+				)
+				rh.Register(authGroup)
+			}
 		}
 	}
 }

@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/lichenglife/Hify/backend/internal/llm"
+	"github.com/lichenglife/Hify/backend/internal/rag"
 )
 
 // ProviderModelResolver 把 app.provider_model_id 解析为「已包装装饰器的 llm.Provider + model name」。
@@ -19,10 +21,18 @@ type ProviderModelResolver interface {
 	ResolveByModelID(ctx context.Context, modelID int64) (llm.Provider, string, error)
 }
 
+// Retriever 是 RAG 检索能力(chat 声明,rag 实现,app.go 注入)。
+// chat 不 import rag.Service(架构矩阵 §12 ⚠️),但可 import rag.Chunk 类型(§9 类型契约)。
+// 阶段0:dataset_ids 非空时检索 chunk 拼 system prompt。
+type Retriever interface {
+	Retrieve(ctx context.Context, datasetIDs []int64, query string, k int) ([]rag.Chunk, error)
+}
+
 // Service 是 chat 域核心编排:会话管理 / 上下文拼接 / 流式响应 / 消息存储。
 type Service struct {
 	repo             *repo
 	providerResolver ProviderModelResolver
+	retriever        Retriever
 	logger           *slog.Logger
 }
 
@@ -32,6 +42,11 @@ type Option func(*Service)
 // WithLogger 注入结构化日志器。
 func WithLogger(l *slog.Logger) Option {
 	return func(s *Service) { s.logger = l }
+}
+
+// WithRetriever 注入 RAG 检索器(app.go 传 rag.Service)。nil 时 dataset_ids 被忽略。
+func WithRetriever(r Retriever) Option {
+	return func(s *Service) { s.retriever = r }
 }
 
 // NewService 装配 chat 域 service。db 必填;resolver 由 app.go 注入 provider.Service。
@@ -191,9 +206,16 @@ func (s *Service) StreamChat(ctx context.Context, convID int64, content string, 
 		return nil, ErrNoModel
 	}
 
-	// dataset_ids 阶段0 接收但忽略(留 P0-RAG-008)。
-	if len(datasetIDs) > 0 {
-		s.logger.Info("rag not implemented, dataset_ids ignored", "dataset_ids", datasetIDs)
+	// RAG:dataset_ids 非空 + retriever 就绪 → 检索 chunk 拼 system prompt。
+	// 检索失败不阻断对话(降级为无 RAG 上下文),仅记日志。
+	var ragCtx string
+	if len(datasetIDs) > 0 && s.retriever != nil {
+		chunks, err := s.retriever.Retrieve(ctx, datasetIDs, content, 5)
+		if err != nil {
+			s.logger.Warn("rag retrieve failed, continue without context", "err", err, "dataset_ids", datasetIDs)
+		} else {
+			ragCtx = formatChunks(chunks)
+		}
 	}
 
 	// 存 user message + 更新 last_message_at(事务)。
@@ -214,8 +236,8 @@ func (s *Service) StreamChat(ctx context.Context, convID int64, content string, 
 		return nil, err
 	}
 
-	// 拼上下文(system_prompt + 最近20条,含刚存的 user msg)。
-	msgs := s.assembleContext(ctx, convID, app)
+	// 拼上下文(system_prompt + RAG 资料 + 最近20条,含刚存的 user msg)。
+	msgs := s.assembleContext(ctx, convID, app, ragCtx)
 
 	// 预存 assistant message(content='')拿 msg_id(阶段1 决策)。
 	asst := &Message{
@@ -293,21 +315,42 @@ func (s *Service) finishWithError(ctx context.Context, msgID int64, accumulated 
 
 func msSince(start time.Time) int { return int(time.Since(start).Milliseconds()) }
 
-// assembleContext 组装 LLM 输入:system_prompt(非空时置顶)+ 最近 N 条历史(正序,含当前 user msg)。
-func (s *Service) assembleContext(ctx context.Context, convID int64, app *App) []llm.Message {
+// assembleContext 组装 LLM 输入:system_prompt(+ RAG 资料,非空时拼入)+ 最近 N 条历史(正序,含当前 user msg)。
+func (s *Service) assembleContext(ctx context.Context, convID int64, app *App, ragCtx string) []llm.Message {
 	ms, err := s.repo.RecentMessages(ctx, convID, historyLimit)
 	if err != nil {
 		s.logger.Warn("load history failed, send prompt without history", "err", err, "conv", convID)
 		ms = nil
 	}
 	var out []llm.Message
-	if app.SystemPrompt != "" {
-		out = append(out, llm.Message{Role: llm.RoleSystem, Content: app.SystemPrompt})
+	sys := app.SystemPrompt
+	if ragCtx != "" {
+		if sys != "" {
+			sys += "\n\n"
+		}
+		sys += ragCtx
+	}
+	if sys != "" {
+		out = append(out, llm.Message{Role: llm.RoleSystem, Content: sys})
 	}
 	for i := range ms {
 		out = append(out, llm.Message{Role: llm.Role(ms[i].Role), Content: ms[i].Content})
 	}
 	return out
+}
+
+// formatChunks 把检索命中的 chunk 拼成 RAG 资料文本,前置行为约束指令(防幻觉 + 来源溯源)。
+func formatChunks(chunks []rag.Chunk) string {
+	if len(chunks) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString("请依据以下资料回答用户问题,资料不足时请说明无法从资料中回答:\n\n")
+	for i, ch := range chunks {
+		fmt.Fprintf(&sb, "---\n[%d] %s\n%s\n", i+1, ch.Filename, ch.Content)
+	}
+	sb.WriteString("---")
+	return sb.String()
 }
 
 // classifyErr 把 llm.Error / 网络错误 映射为 SSE error 事件 code(契约 §9)。

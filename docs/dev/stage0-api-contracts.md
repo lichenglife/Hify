@@ -425,12 +425,18 @@
     "id": 1,
     "name": "产品手册",
     "description": "...",
+    "embedding_model_id": 7,
     "embedding_model": "text-embedding-3-small",
     "embedding_dim": 1536,
+    "document_count": 3,
     "owner_id": 1,
     "created_at": "..."
   }
   ```
+
+  > `embedding_model_id` 引用 `provider_models.id`(与 `apps.provider_model_id` 一致);
+  > `embedding_model` 是 join 出来的 model_name(展示用);`embedding_dim` 由 service 从 model 取,前端不传。
+  > 三者创建后不可修改(§3.5 硬约束)。
 
 - 错误：401、500
 
@@ -443,14 +449,15 @@
   {
     "name": "产品手册",
     "description": "可选描述",
-    "embedding_model": "text-embedding-3-small",
-    "embedding_dim": 1536
+    "embedding_model_id": 7
   }
   ```
 
-  `embedding_model` 与 `embedding_dim` 创建后不可修改。
+  `embedding_model_id` 引用 `provider_models.id`(须 `capability=embedding` 且 `enabled`);
+  `embedding_dim` 由 service 从该 model 取,**前端不传**(防篡改 + 防 dim/model 不一致)。
+  `embedding_model_id` 与 `embedding_dim` 创建后不可修改。
 - 响应 201：同 GET item。
-- 错误：400、401、409、500
+- 错误：400 `validation_failed`(含 model 非 embedding 能力)、401、404 `model_not_found`、500
 
 ### `GET /api/datasets/:id`
 
@@ -474,9 +481,13 @@
     "size_bytes": 1234,
     "status": "indexed",
     "chunk_count": 5,
+    "error_msg": "",
     "created_at": "..."
   }
   ```
+
+  `status` ∈ `pending` / `indexing` / `indexed` / `failed`;`error_msg` 仅 `failed` 时非空。
+  不含 `storage_path`(不暴露给用户)。
 
 - 错误：401、404、500
 
@@ -492,13 +503,16 @@
     "id": 11,
     "filename": "intro.md",
     "size_bytes": 1234,
-    "status": "pending",
+    "status": "indexed",
+    "chunk_count": 5,
     "created_at": "..."
   }
   ```
 
-  阶段 0 同步解析（小文档），状态最终为 `indexed`；失败为 `failed`。
-- 错误：400 `validation_failed` / `unsupported_file_type`、401、404、413 `payload_too_large`、500、503 `embedding_unavailable`
+  阶段 0 同步解析（小文档）：同步完成分段 + embedding + 入库,响应即终态 `indexed`;
+  失败为 `failed`(`error_msg` 含原因,HTTP 仍 201,前端据 status 提示重试)。
+  embedding provider 不可用(model disabled / provider 故障)等**预处理**失败仍走 HTTP 错误码。
+- 错误：400 `validation_failed` / `unsupported_file_type`、401、404 `dataset_not_found`、413 `payload_too_large`、503 `embedding_unavailable`、500
 
 ### `DELETE /api/datasets/:id/documents/:doc_id`
 

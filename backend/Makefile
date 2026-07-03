@@ -4,7 +4,7 @@
 # 详细约束见 .claude/directory-standard.md 与 .claude/code-organization.md。
 # 数据库迁移使用 golang-migrate，连接串来自环境变量 DATABASE_URL。
 
-.PHONY: tidy build test run lint migrate-up migrate-down migrate-status
+.PHONY: tidy build test test-integration run lint migrate-up migrate-down migrate-status
 
 # 安装 / 更新依赖
 tidy:
@@ -23,6 +23,12 @@ build-migrate:
 # 运行全部测试
 test:
 	go test ./...
+
+# 运行集成测试(需 DATABASE_URL 指向 hify_test)。
+# -p 1:串行跑包——internal 与 internal/provider 共享 hify_test 库且各自 DROP SCHEMA,
+#       并行会竞态(预存问题,RAG 加测试放大)。串行确定性通过。
+test-integration:
+	go test ./... -tags=integration -p 1 -count=1
 
 # 本地运行 server（默认 :8080，可通过 APP_ADDR 覆盖）
 run:

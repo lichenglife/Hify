@@ -2,6 +2,7 @@
 package internal
 
 import (
+	"context"
 	"log/slog"
 
 	"github.com/gin-gonic/gin"
@@ -13,6 +14,7 @@ import (
 	"github.com/lichenglife/Hify/backend/internal/platform/crypto"
 	"github.com/lichenglife/Hify/backend/internal/platform/middleware"
 	"github.com/lichenglife/Hify/backend/internal/provider"
+	"github.com/lichenglife/Hify/backend/internal/rag"
 	"github.com/lichenglife/Hify/backend/internal/user"
 )
 
@@ -31,6 +33,7 @@ type App struct {
 	userSvc     *user.Service
 	providerSvc *provider.Service
 	chatSvc     *chat.Service
+	ragSvc      *rag.Service
 }
 
 // NewApp 构造一个最小可启动的 App 实例。
@@ -69,13 +72,26 @@ func NewApp(deps Deps) *App {
 			opts = append(opts, provider.WithKeyEncryptor(enc))
 		}
 		app.providerSvc = provider.NewService(deps.DB, opts...)
-		// chat 域:依赖 provider(经 ProviderModelResolver 接口)+ DB。
-		// 装配循环:chat 需要 provider,provider 需要 chat 作 ReferenceChecker;
-		// 先建 provider(Noop refs),再建 chat,最后回填 provider 的 refs。
+		// rag 域:依赖 provider(经 EmbeddingModelResolver 接口)+ DB + 上传目录配置。
+		ragCfg := rag.Config{UploadDir: deps.Config.UploadDir, MaxSizeMB: deps.Config.MaxUploadSizeMB}
+		if ragCfg.UploadDir == "" {
+			ragCfg.UploadDir = "data/uploads"
+		}
+		if ragCfg.MaxSizeMB == 0 {
+			ragCfg.MaxSizeMB = 50
+		}
+		app.ragSvc = rag.NewService(deps.DB, app.providerSvc,
+			rag.WithLogger(deps.Logger),
+			rag.WithConfig(ragCfg),
+		)
+		// chat 域:依赖 provider(经 ProviderModelResolver 接口)+ rag(经 Retriever 接口)+ DB。
+		// 装配循环:chat 需要 provider,provider 需要 chat+rag 作 ReferenceChecker;
+		// 先建 provider(Noop refs)→ rag → chat,最后回填 provider 的 composite refs。
 		app.chatSvc = chat.NewService(deps.DB, app.providerSvc,
 			chat.WithLogger(deps.Logger),
+			chat.WithRetriever(app.ragSvc),
 		)
-		app.providerSvc.SetReferenceChecker(app.chatSvc)
+		app.providerSvc.SetReferenceChecker(compositeRefChecker{chat: app.chatSvc, rag: app.ragSvc})
 	}
 
 	registerRoutes(app)
@@ -94,4 +110,34 @@ func (a *App) HealthChecks() HealthCheckArgs {
 type HealthCheckArgs struct {
 	DB    *gorm.DB
 	Redis *goredis.Client
+}
+
+// compositeRefChecker 聚合 chat + rag 的引用检查,满足 provider.ReferenceChecker。
+// provider 删 model 时需同时检查 apps(chat)与 datasets(rag)是否引用。
+// 定义在组装根(internal),可 import chat/rag;provider 域通过接口反向询问,不感知此类型。
+type compositeRefChecker struct {
+	chat *chat.Service
+	rag  *rag.Service
+}
+
+func (c compositeRefChecker) ModelInUse(ctx context.Context, modelID int64) (bool, error) {
+	inUse, err := c.chat.ModelInUse(ctx, modelID)
+	if err != nil {
+		return false, err
+	}
+	if inUse {
+		return true, nil
+	}
+	return c.rag.ModelInUse(ctx, modelID)
+}
+
+func (c compositeRefChecker) ProviderInUse(ctx context.Context, providerID int64) (bool, error) {
+	inUse, err := c.chat.ProviderInUse(ctx, providerID)
+	if err != nil {
+		return false, err
+	}
+	if inUse {
+		return true, nil
+	}
+	return c.rag.ProviderInUse(ctx, providerID)
 }
