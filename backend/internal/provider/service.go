@@ -132,6 +132,46 @@ func (s *Service) Get(ctx context.Context, name string) (llm.Provider, error) {
 	return wrapped, nil
 }
 
+// SetReferenceChecker 运行时注入引用检查器(chat/rag)。
+// 用于解装配循环:chat.Service 构造需要 provider.Service(作 ProviderModelResolver),
+// 而 provider.Service 构造时 chat 尚未建,故先 Noop,chat 建好后回填。
+func (s *Service) SetReferenceChecker(r ReferenceChecker) { s.refs = r }
+
+// ResolveByModelID 按 provider_model_id 解析出「已包装装饰器的 llm.Provider + model name」。
+// 由 chat 域的 ProviderModelResolver 接口消费(app.go 注入 provider.Service)。
+//
+// 边界:把 provider 内部 sentinel(ErrModelNotFound/ErrProviderDisabled)翻译为
+// llm 共享 sentinel(llm.ErrResolveModelNotFound 等),调用方(chat/rag)不 import
+// provider 即可 errors.Is 判别,遵守架构矩阵 chat→provider ⚠️ 经接口。
+func (s *Service) ResolveByModelID(ctx context.Context, modelID int64) (llm.Provider, string, error) {
+	m, err := s.repo.GetModelByID(ctx, modelID)
+	if err != nil {
+		// repo.translateDBError 把 not found 统一映射为 ErrProviderNotFound。
+		if errors.Is(err, ErrModelNotFound) || errors.Is(err, ErrProviderNotFound) {
+			return nil, "", llm.ErrResolveModelNotFound
+		}
+		return nil, "", err
+	}
+	if !m.Enabled {
+		return nil, "", llm.ErrResolveModelDisabled
+	}
+	p, err := s.repo.GetProviderByID(ctx, m.ProviderID)
+	if err != nil {
+		if errors.Is(err, ErrProviderNotFound) {
+			return nil, "", llm.ErrResolveProviderDisabled
+		}
+		return nil, "", err
+	}
+	prov, err := s.Get(ctx, p.Name)
+	if err != nil {
+		if errors.Is(err, ErrProviderDisabled) || errors.Is(err, ErrProviderNotFound) {
+			return nil, "", llm.ErrResolveProviderDisabled
+		}
+		return nil, "", err
+	}
+	return prov, m.ModelName, nil
+}
+
 // buildRawProvider 按 provider.Type 构造裸客户端。
 // 当前实现 openai_compat;anthropic/gemini 适配器在 MVP 第 2 月,届时在此分支扩展。
 func (s *Service) buildRawProvider(p *Provider, apiKey string) (llm.Provider, error) {

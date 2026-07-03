@@ -64,6 +64,23 @@ var ErrBulkheadFull = errors.New("llm: bulkhead full")
 // 注意:此错误从 StreamReader.Recv() 返回，不可重试(已经吐出部分内容)。
 var ErrStreamIdleTimeout = errors.New("llm: stream idle timeout")
 
+// ── Provider 解析哨兵(ResolveByModelID 边界错误) ────────────────
+//
+// provider 域在 ResolveByModelID 边界把内部 sentinel(provider.ErrModelNotFound /
+// provider.ErrProviderDisabled 等)翻译为这些 *共享层* sentinel。调用方(chat/rag)
+// 不 import provider 即可 errors.Is 判别解析结果,遵守架构矩阵 chat→provider ⚠️ 经接口。
+//
+// 放在 llm 包是因为:两个域都合法 import llm,且这些错误描述的是"获取 llm.Provider
+// 失败"的语义,与 llm 抽象层相邻。
+var (
+	// ErrResolveModelNotFound provider_model 不存在。
+	ErrResolveModelNotFound = errors.New("llm: provider model not found")
+	// ErrResolveModelDisabled provider_model 存在但 enabled=false。
+	ErrResolveModelDisabled = errors.New("llm: provider model disabled")
+	// ErrResolveProviderDisabled 所属 provider 被禁用或软删。
+	ErrResolveProviderDisabled = errors.New("llm: provider disabled")
+)
+
 // ── 分类辅助 ────────────────────────────────────────────────────
 
 // IsRetryable 判断一个错误是否值得重试。
