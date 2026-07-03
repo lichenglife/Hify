@@ -262,28 +262,31 @@
 
 ### 1.5 Chat 前后端闭环
 
-- [ ] P0-CHAT-001 创建 chat 域与会话/消息表
+- [x] P0-CHAT-001 创建 chat 域与会话/消息表
   - 产出：`apps`、`conversations`、`messages` 最小字段迁移；chat 域标准文件。
   - 依赖：P0-DB-001、P0-USER-002、P0-PROVIDER-001。
   - 验收：消息表按大表规则建立索引；app type 支持 `chat`。
   - 参考：`docs/dev/database-design-spec.md`
+  - 完成记录：迁移 000004(apps 软删+type CHECK / conversations 硬删+CASCADE / messages 大表日志+keyset+role CHECK,8 索引);chat 域六件套(model/errors/dto/repo/service/handler);9 条迁移集成测试真 PG 全绿。设计见 `docs/dev/chat-module-design.md`。
 
-- [ ] P0-CHAT-002 实现 Chat API 契约
+- [x] P0-CHAT-002 实现 Chat API 契约
   - 产出：创建 chat app、创建会话、发送消息、保存输入输出。
   - 依赖：P0-CHAT-001、P0-PROVIDER-002。
   - 验收：登录用户可发起一次非流式对话；消息入库；错误有稳定错误码。
   - 参考：`.claude/api-standard.md`
+  - 完成记录：service 层(会话管理/上下文拼接 N=20/消息存储)落地;阶段1 决策不加非流式端点(仅 SSE),验收以 smoke 07 消息入库+稳定错误码替代;经 provider.ResolveByModelID 调装饰器 llm.Provider。smoke 07 验证 user/assistant 消息入库 + error_code。
 
-- [ ] P0-CHAT-003 实现 SSE 流式聊天接口
+- [x] P0-CHAT-003 实现 SSE 流式聊天接口
   - 产出：`/api/apps/:id/chat/stream` 类 SSE endpoint。
   - 依赖：P0-CHAT-002。
   - 验收：客户端断开后 LLM 流停止；生产者关闭 channel；Caddy 配置支持 flush。
   - 参考：`.claude/api-standard.md`、`.claude/llm-reliability.md`
+  - 完成记录：`POST /api/conversations/:id/chat/stream` Gin SSE(c.Stream+c.SSEvent+flush+ctx.Done);预存 assistant msg 拿 msg_id;流前 HTTP envelope/流内 event:error;客户端中断保留累积 content。smoke 07 验证 200+SSE event+error_code 落库(错误路径);成功流式(message+done)待真 LLM key,Caddy flush 已配(`flush_interval -1`)。
 
 - [ ] P0-WEB-005 实现聊天页面
   - 产出：会话列表、消息列表、输入框、SSE 流式展示、错误态展示。
   - 依赖：P0-WEB-003、P0-CHAT-003。
-  - 进度(2026-07-01):前端页面壳已落地(MSW mock,SSE 逐字模拟),待 P0-CHAT-003 后端就绪后联调。详见 `docs/superpowers/specs/2026-07-01-frontend-mvp-pages-design.md`。
+  - 进度(2026-07-03):前端已对齐 stage0 契约(commit 410c601,Message.id/message_id int64、ChatStreamReq.dataset_ids、隐藏 RAG 栏);后端 P0-CHAT-003 就绪,smoke 06/07 验证 API 链路。浏览器完整流式对话待真 LLM key 联调。
   - 验收：浏览器里能完成一次流式对话。
   - 参考：`CLAUDE.md` §6.2、`.claude/coding-standard.md`
 
@@ -292,6 +295,7 @@
   - 依赖：P0-CONTRACT-002、P0-WEB-005。
   - 验收：通过浏览器完成登录后流式聊天；消息入库可查。
   - 参考：`.claude/api-standard.md`
+  - 进度(2026-07-03):smoke 06/07 端到端跑通(错误路径),消息入库可查 ✓;联调记录 `docs/dev/joint-tests/joint-003-chat.md`。浏览器流式 + 成功路径(message+done)待真 LLM key。
 
 ---
 

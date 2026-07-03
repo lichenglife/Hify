@@ -12,6 +12,8 @@
 - `03-provider-list.sh`：列出模型供应商（需 token）。
 - `04-provider-create.sh`：创建供应商 + 挂 llm 模型 + 详情；写入 `.provider_id` / `.provider_name`。
 - `05-provider-test.sh`：连通性测试 + 软删 + 同名重建（依赖 04）。
+- `06-chat-app-create.sh`：创建 chat app（admin,复用 04 的 llm model）；写入 `.app_id`。
+- `07-chat-stream.sh`：建会话 → SSE `/chat/stream` → 列历史消息（依赖 06）。
 - 后续接口按 `NN-domain-action.sh` 追加。
 
 > provider 脚本需要后端设置 `LLM_KEY_ENCRYPTION_KEY` 环境变量（AES-256-GCM master key,`openssl rand -hex 32`），否则创建供应商返回 503 `encryption_unavailable`。
