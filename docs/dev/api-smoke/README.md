@@ -35,6 +35,7 @@ bash docs/dev/api-smoke/run-all.sh --skip-setup
 | 10 | `10-doc-upload.sh` | 上传 MD → 分段+embedding → indexed | `.rag_doc_id` |
 | 11 | `11-rag-chat-stream.sh` | RAG 对话(基于资料回答) | — |
 | 12 | `12-apps-crud.sh` | 应用 CRUD(chat only/详情/PATCH/删除) | — |
+| 13 | `13-app-preview.sh` | Prompt 调试(单轮 SSE,不入库) | — |
 
 **跳过 `08-llm-chat.sh`**:含真实 DeepSeek key,已 gitignore,其验证场景由 04+06+07+11 真实流程覆盖。
 **后续接口**按 `NN-domain-action.sh` 追加。

@@ -35,6 +35,21 @@ type ChatStreamReq struct {
 	DatasetIDs []int64 `json:"dataset_ids"`
 }
 
+// PreviewReq 应用调试(MVP-APP-002)。单轮,不入库。
+// messages 取最后一条 user message(决策3);system_prompt_override 非空则覆盖 app.system_prompt;
+// dataset_ids 非空时 RAG 检索(决策2)。
+type PreviewReq struct {
+	Messages             []PreviewMessage `json:"messages" binding:"required,min=1"`
+	SystemPromptOverride string           `json:"system_prompt_override,omitempty"`
+	DatasetIDs           []int64          `json:"dataset_ids,omitempty"`
+}
+
+// PreviewMessage 调试消息(单轮,只取最后一条 user)。
+type PreviewMessage struct {
+	Role    string `json:"role" binding:"required,oneof=user assistant system"`
+	Content string `json:"content" binding:"required"`
+}
+
 // ── 响应 DTO ─────────────────────────────────────────────────────
 
 // AppResp 应用对外表示。永远不含敏感字段。

@@ -62,9 +62,10 @@ run 09-dataset-create.sh
 run 10-doc-upload.sh
 run 11-rag-chat-stream.sh
 run 12-apps-crud.sh
+run 13-app-preview.sh
 
 section "✓ 阶段 0 API 冒烟集合全部通过"
 echo "复现路径:health → auth → me → provider(config+test) → chat app → SSE 流式 →"
-echo "          dataset → 上传 embedding → RAG 对话 → 应用 CRUD"
+echo "          dataset → 上传 embedding → RAG 对话 → 应用 CRUD → Prompt 调试"
 echo ""
-echo "脚本顺序:00 01 setup-llm 02 03 04 05 06 07 09 10 11 12(跳过 08:真 key 已 gitignore)"
+echo "脚本顺序:00 01 setup-llm 02 03 04 05 06 07 09 10 11 12 13(跳过 08:真 key 已 gitignore)"

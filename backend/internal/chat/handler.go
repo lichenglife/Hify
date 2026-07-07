@@ -55,6 +55,7 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 	rg.PATCH("/apps/:id", h.updateApp)
 	rg.DELETE("/apps/:id", h.deleteApp)
 	rg.POST("/apps/:id/conversations", h.createConversation)
+	rg.POST("/apps/:id/preview/stream", h.previewStream)
 	rg.GET("/conversations", h.listConversations)
 	rg.GET("/conversations/:id/messages", h.listMessages)
 	rg.POST("/conversations/:id/chat/stream", h.streamChat)
@@ -285,6 +286,46 @@ func (h *Handler) streamChat(c *gin.Context) {
 			return true
 		case <-c.Request.Context().Done():
 			return false // 客户端断开
+		}
+	})
+}
+
+// previewStream 应用调试(MVP-APP-002):单轮 SSE,不入库。
+func (h *Handler) previewStream(c *gin.Context) {
+	id, ok := parseID(c, "id")
+	if !ok {
+		return
+	}
+	var req PreviewReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.WriteError(c, http.StatusBadRequest, "validation_failed", err.Error())
+		return
+	}
+	uid, ok := h.currentUserID(c)
+	if !ok {
+		httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+	events, err := h.svc.PreviewStream(c.Request.Context(), id, uid, h.isAdminSafe(c), req)
+	if err != nil {
+		writeErr(c, err)
+		return
+	}
+	c.Header("Content-Type", "text/event-stream")
+	c.Header("Cache-Control", "no-cache")
+	c.Header("Connection", "keep-alive")
+	c.Header("X-Accel-Buffering", "no")
+	c.Stream(func(w io.Writer) bool {
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				return false
+			}
+			c.SSEvent(ev.Type, ev.Data)
+			c.Writer.Flush()
+			return true
+		case <-c.Request.Context().Done():
+			return false
 		}
 	})
 }

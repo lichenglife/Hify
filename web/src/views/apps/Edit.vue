@@ -22,12 +22,13 @@
 
         <el-tab-pane label="Prompt 调试" name="prompt">
           <el-alert type="info" :closable="false" show-icon style="margin-bottom:12px">
-            调试功能(MVP-APP-002)尚未实现,此 tab 暂不可用。
+            单轮调试:编辑下方 System Prompt → 输入用户消息 → 调试。不入会话历史。
           </el-alert>
-          <el-input v-model="systemPrompt" type="textarea" :rows="6" placeholder="System Prompt" disabled />
+          <el-input v-model="systemPrompt" type="textarea" :rows="6" placeholder="System Prompt(定义助手人设/行为)" />
           <div class="row">
-            <el-input v-model="userInput" placeholder="输入用户消息" disabled style="flex:1" />
-            <el-button type="primary" disabled>调试</el-button>
+            <el-input v-model="userInput" placeholder="输入用户消息,Ctrl+Enter 调试" @keydown.ctrl.enter="onPreview" style="flex:1" />
+            <el-button type="primary" :loading="streaming" @click="onPreview">调试</el-button>
+            <el-button :disabled="!streaming" @click="stop">停止</el-button>
           </div>
           <div class="preview">{{ previewText || '调试输出将显示在此' }}</div>
         </el-tab-pane>
@@ -68,7 +69,7 @@ import { onMounted, reactive, ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
-import { getApp, updateApp, getAgentConfig, putAgentConfig, type App, type AgentConfig } from '@/api/apps'
+import { getApp, updateApp, getAgentConfig, putAgentConfig, previewStream, type App, type AgentConfig } from '@/api/apps'
 import { listProviders, getProvider } from '@/api/providers'
 import { listMcpTools, type McpTool } from '@/api/mcpTools'
 import { listDatasets, type Dataset } from '@/api/datasets'
@@ -81,6 +82,8 @@ const tab = ref('basic')
 const app = ref<App | null>(null)
 const form = reactive({ name: '', description: '', provider_model_id: null as number | null })
 const systemPrompt = ref(''); const userInput = ref(''); const previewText = ref('')
+const streaming = ref(false)
+let previewCtrl: AbortController | null = null
 const llmModels = ref<{ id: number; label: string }[]>([]); const toolOptions = ref<McpTool[]>([]); const datasetOptions = ref<Dataset[]>([])
 const boundDatasets = ref<number[]>([])
 const agentForm = reactive<AgentConfig>({ max_iterations: 6, tool_ids: [], dataset_ids: [], temperature: 0.7, top_p: 0.9 })
@@ -123,6 +126,20 @@ async function onSaveBasic() {
     ElMessage.success('已保存')
   } catch (e) { ElMessage.error(e instanceof ApiError ? e.message : '保存失败') } finally { saving.value = false }
 }
+function onPreview() {
+  if (!userInput.value.trim() || streaming.value) return
+  previewText.value = ''
+  streaming.value = true
+  previewCtrl = previewStream(id.value, {
+    messages: [{ role: 'user', content: userInput.value }],
+    system_prompt_override: systemPrompt.value,
+  }, {
+    onMessage: (d) => { if (d.delta) previewText.value += d.delta },
+    onDone: (d) => { streaming.value = false; if (d.tokens) ElMessage.success(`调试完成(prompt ${d.tokens.prompt} / completion ${d.tokens.completion})`) },
+    onError: (e) => { streaming.value = false; ElMessage.error(e.message) },
+  })
+}
+function stop() { if (previewCtrl) { previewCtrl.abort(); previewCtrl = null }; streaming.value = false }
 async function onSaveAgent() {
   saving.value = true
   try { await putAgentConfig(id.value, agentForm); ElMessage.success('已保存') }

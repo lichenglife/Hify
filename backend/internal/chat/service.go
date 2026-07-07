@@ -372,6 +372,116 @@ func (s *Service) StreamChat(ctx context.Context, convID int64, content string, 
 	return ch, nil
 }
 
+// PreviewStream 应用调试(MVP-APP-002):单轮,不入库(不建会话/不存消息)。
+// 用 app 的 provider_model + system_prompt_override;dataset_ids 非空时 RAG 检索(决策2);
+// messages 只取最后一条 user(决策3)。流内事件同 StreamChat(message/done/error)。
+func (s *Service) PreviewStream(ctx context.Context, appID, userID int64, isAdmin bool, req PreviewReq) (<-chan StreamEvent, error) {
+	app, err := s.repo.GetAppByID(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	if !isAdmin && app.OwnerID != userID {
+		return nil, ErrForbidden
+	}
+	if app.Type != AppTypeChat {
+		return nil, ErrInvalidAppType
+	}
+	if app.ProviderModelID == nil {
+		return nil, ErrNoModel
+	}
+	if s.providerResolver == nil {
+		return nil, ErrNoModel
+	}
+	// 取最后一条 user message(决策3)。
+	var userContent string
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		if req.Messages[i].Role == "user" {
+			userContent = req.Messages[i].Content
+			break
+		}
+	}
+	if userContent == "" {
+		return nil, ErrInvalidAppType // 复用:无有效 user message
+	}
+
+	// system_prompt:override 优先,否则 app.system_prompt。
+	sysPrompt := req.SystemPromptOverride
+	if sysPrompt == "" {
+		sysPrompt = app.SystemPrompt
+	}
+
+	// RAG 检索(决策2):dataset_ids 非空 + retriever 就绪 → 检索拼 prompt。失败降级(不阻断)。
+	var ragCtx string
+	if len(req.DatasetIDs) > 0 && s.retriever != nil {
+		chunks, err := s.retriever.Retrieve(ctx, req.DatasetIDs, userContent, 5)
+		if err != nil {
+			s.logger.Warn("preview rag retrieve failed, continue without context", "err", err)
+		} else {
+			ragCtx = formatChunks(chunks)
+		}
+	}
+
+	// 拼 LLM 输入:system(+RAG)+ 单条 user。无历史(preview 单轮)。
+	var msgs []llm.Message
+	if sysPrompt != "" || ragCtx != "" {
+		sys := sysPrompt
+		if ragCtx != "" {
+			if sys != "" {
+				sys += "\n\n"
+			}
+			sys += ragCtx
+		}
+		msgs = append(msgs, llm.Message{Role: llm.RoleSystem, Content: sys})
+	}
+	msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: userContent})
+
+	// 解析 provider。
+	llmProv, modelName, err := s.providerResolver.ResolveByModelID(ctx, *app.ProviderModelID)
+	if err != nil {
+		return nil, err
+	}
+
+	// 流内:goroutine 产事件(不入库,无 msg_id)。
+	ch := make(chan StreamEvent, 16)
+	go func() {
+		defer close(ch)
+		var usage llm.Usage
+
+		stream, err := llmProv.StreamChat(ctx, llm.ChatReq{Model: modelName, Messages: msgs})
+		if err != nil {
+			ch <- StreamEvent{Type: "error", Data: StreamError{Code: classifyErr(err), Message: err.Error()}}
+			return
+		}
+		defer stream.Close()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return // 客户端中断:不入库,直接结束
+			default:
+			}
+			chunk, err := stream.Recv()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				ch <- StreamEvent{Type: "error", Data: StreamError{Code: classifyErr(err), Message: err.Error()}}
+				return
+			}
+			if chunk.Delta != "" {
+				ch <- StreamEvent{Type: "message", Data: MessageDelta{Delta: chunk.Delta}}
+			}
+			if chunk.Usage != nil {
+				usage = *chunk.Usage
+			}
+		}
+		ch <- StreamEvent{Type: "done", Data: StreamDone{
+			Tokens: Tokens{Prompt: usage.PromptTokens, Completion: usage.CompletionTokens},
+		}}
+	}()
+	return ch, nil
+}
+
 // finishWithError 流内失败:UPDATE assistant msg(error_code,保留已累积 content)+ 发 error 事件。
 func (s *Service) finishWithError(ctx context.Context, msgID int64, accumulated string, start time.Time, err error, ch chan<- StreamEvent) {
 	code := classifyErr(err)
