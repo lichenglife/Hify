@@ -334,6 +334,11 @@ func (s *Service) assembleContext(ctx context.Context, convID int64, app *App, r
 		out = append(out, llm.Message{Role: llm.RoleSystem, Content: sys})
 	}
 	for i := range ms {
+		// 跳过 content 为空的消息:流式中断/失败时预存的 assistant 消息 content 可能为空,
+		// 传给 DeepSeek 等严格校验的模型会触发 400 "Invalid assistant message: content or tool_calls must be set"。
+		if ms[i].Content == "" {
+			continue
+		}
 		out = append(out, llm.Message{Role: llm.Role(ms[i].Role), Content: ms[i].Content})
 	}
 	return out
