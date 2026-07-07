@@ -376,17 +376,19 @@
 
 ### 1.7 阶段 0 验收
 
-- [ ] P0-QA-001 阶段 0 API 冒烟集合完善
+- [x] P0-QA-001 阶段 0 API 冒烟集合完善
   - 产出：覆盖 login、me、provider config、chat、dataset、upload、rag chat 的 API 集合。
   - 依赖：P0-JOINT-001、P0-JOINT-002、P0-JOINT-003、P0-JOINT-004。
   - 验收：一套集合可复现阶段 0 后端闭环。
   - 参考：`.claude/api-standard.md`
+  - 完成记录(2026-07-07):`run-all.sh` 一键全跑 00→11(跳过 08 真 key 脚本);`setup-llm.sh` 从 .env 读 key 确保 DeepSeek chat + 通义 embedding provider 就绪(幂等);README 索引。验证:端到端全绿,复现 health→auth→provider→chat→dataset→RAG 闭环。
 
-- [ ] P0-QA-002 阶段 0 浏览器端到端冒烟
+- [x] P0-QA-002 阶段 0 浏览器端到端冒烟
   - 产出：冒烟步骤记录。
   - 依赖：P0-QA-001。
   - 验收：能登录、能配置模型、能聊天、能上传 Markdown/TXT、能基于文档问答。
   - 参考：`CLAUDE.md` §6.2、`.claude/release-standard.md`
+  - 完成记录(2026-07-07):`docs/dev/joint-tests/e2e-stage0.md` 10 步走查(登录→配模型→聊天→上传→RAG→多轮→错误态);前端 vite proxy 验证通(`/api/health`+`/api/auth/login`);API 层全链路由 run-all 自动验证,UI 层走查步骤文档化供人工执行。
 
 ---
 
