@@ -39,7 +39,8 @@ func (r *repo) GetAppByID(ctx context.Context, id int64) (*App, error) {
 }
 
 // ListApps 列未软删 app;typeFilter 非空时过滤类型。阶段0 不分页(小表,上限 100)。
-func (r *repo) ListApps(ctx context.Context, typeFilter *AppType) ([]App, error) {
+// ownerID > 0 且非 admin 时只返回该 owner 的 app;admin(skipOwner=true)见全部。
+func (r *repo) ListApps(ctx context.Context, typeFilter *AppType, ownerID int64, skipOwner bool) ([]App, error) {
 	var apps []App
 	q := r.db.WithContext(ctx).
 		Where("deleted_at IS NULL").
@@ -48,7 +49,34 @@ func (r *repo) ListApps(ctx context.Context, typeFilter *AppType) ([]App, error)
 	if typeFilter != nil {
 		q = q.Where("type = ?", *typeFilter)
 	}
+	if !skipOwner && ownerID > 0 {
+		q = q.Where("owner_id = ?", ownerID)
+	}
 	return apps, q.Find(&apps).Error
+}
+
+// UpdateApp 按字段选择性更新(map 非空才改)。type 不可改(由 service 保证不传入)。
+func (r *repo) UpdateApp(ctx context.Context, id int64, fields map[string]any) error {
+	res := r.db.WithContext(ctx).Model(&App{}).Where("id = ?", id).Updates(fields)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrAppNotFound
+	}
+	return nil
+}
+
+// DeleteApp 软删除(GORM DeletedAt)。已被引用时由 service 层 in_use 检查拦截。
+func (r *repo) DeleteApp(ctx context.Context, id int64) error {
+	res := r.db.WithContext(ctx).Delete(&App{}, id)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrAppNotFound
+	}
+	return nil
 }
 
 // ── conversations ────────────────────────────────────────────────

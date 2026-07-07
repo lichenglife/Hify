@@ -13,6 +13,17 @@ type CreateAppReq struct {
 	Description     string  `json:"description"`
 }
 
+// UpdateAppReq 更新 app(契约 §6)。type 不可改(强制 chat + 业务约束);
+// provider_model_id 传则更新;published 可改。所有字段可选(PATCH 语义)。
+type UpdateAppReq struct {
+	Name            *string `json:"name,omitempty" binding:"omitempty,min=3,max=64"`
+	Description     *string `json:"description,omitempty"`
+	ProviderModelID *int64  `json:"provider_model_id,omitempty"`
+	SystemPrompt    *string `json:"system_prompt,omitempty"`
+	Config          map[string]any `json:"config,omitempty"`
+	Published       *bool   `json:"published,omitempty"`
+}
+
 // CreateConversationReq 建会话。title 可空(阶段0 不自动生成)。
 type CreateConversationReq struct {
 	Title *string `json:"title,omitempty"`

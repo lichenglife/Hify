@@ -51,6 +51,9 @@ func NewHandler(svc *Service, opts ...HandlerOption) *Handler {
 // Register 在 auth 保护的路由组上注册普通用户路由。
 func (h *Handler) Register(rg *gin.RouterGroup) {
 	rg.GET("/apps", h.listApps)
+	rg.GET("/apps/:id", h.getApp)
+	rg.PATCH("/apps/:id", h.updateApp)
+	rg.DELETE("/apps/:id", h.deleteApp)
 	rg.POST("/apps/:id/conversations", h.createConversation)
 	rg.GET("/conversations", h.listConversations)
 	rg.GET("/conversations/:id/messages", h.listMessages)
@@ -89,7 +92,12 @@ func (h *Handler) listApps(c *gin.Context) {
 		ft := AppType(t)
 		typeFilter = &ft
 	}
-	apps, err := h.svc.ListApps(c.Request.Context(), typeFilter)
+	uid, ok := h.currentUserID(c)
+	if !ok {
+		httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+	apps, err := h.svc.ListApps(c.Request.Context(), typeFilter, uid, h.isAdminSafe(c))
 	if err != nil {
 		writeErr(c, err)
 		return
@@ -99,6 +107,64 @@ func (h *Handler) listApps(c *gin.Context) {
 		items = append(items, toAppResp(&apps[i]))
 	}
 	c.JSON(http.StatusOK, AppListResp{Items: items})
+}
+
+func (h *Handler) getApp(c *gin.Context) {
+	id, ok := parseID(c, "id")
+	if !ok {
+		return
+	}
+	uid, ok := h.currentUserID(c)
+	if !ok {
+		httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+	a, err := h.svc.GetApp(c.Request.Context(), id, uid, h.isAdminSafe(c))
+	if err != nil {
+		writeErr(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toAppResp(a))
+}
+
+func (h *Handler) updateApp(c *gin.Context) {
+	id, ok := parseID(c, "id")
+	if !ok {
+		return
+	}
+	var req UpdateAppReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.WriteError(c, http.StatusBadRequest, "validation_failed", err.Error())
+		return
+	}
+	uid, ok := h.currentUserID(c)
+	if !ok {
+		httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+	a, err := h.svc.UpdateApp(c.Request.Context(), id, uid, h.isAdminSafe(c), req)
+	if err != nil {
+		writeErr(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toAppResp(a))
+}
+
+func (h *Handler) deleteApp(c *gin.Context) {
+	id, ok := parseID(c, "id")
+	if !ok {
+		return
+	}
+	uid, ok := h.currentUserID(c)
+	if !ok {
+		httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+	if err := h.svc.DeleteApp(c.Request.Context(), id, uid, h.isAdminSafe(c)); err != nil {
+		writeErr(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 // ── conversations / messages ─────────────────────────────────────

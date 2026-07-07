@@ -9,28 +9,36 @@
             <el-form-item label="名称"><el-input v-model="form.name" /></el-form-item>
             <el-form-item label="描述"><el-input v-model="form.description" type="textarea" /></el-form-item>
             <el-form-item label="模型">
-              <el-select v-model="form.provider_model_id" style="width:100%" placeholder="选择模型">
-                <el-option v-for="m in modelOptions" :key="m.id" :label="m.model_name" :value="m.id" />
+              <el-select v-model="form.provider_model_id" style="width:100%" :loading="loadingModels" placeholder="选择 LLM 模型">
+                <el-option v-for="m in llmModels" :key="m.id" :label="m.label" :value="m.id" />
               </el-select>
+            </el-form-item>
+            <el-form-item label="System Prompt">
+              <el-input v-model="systemPrompt" type="textarea" :rows="4" placeholder="系统提示词(定义助手人设/行为)" />
             </el-form-item>
             <el-form-item><el-button type="primary" :loading="saving" @click="onSaveBasic">保存</el-button></el-form-item>
           </el-form>
         </el-tab-pane>
 
         <el-tab-pane label="Prompt 调试" name="prompt">
-          <el-input v-model="systemPrompt" type="textarea" :rows="6" placeholder="System Prompt" />
+          <el-alert type="info" :closable="false" show-icon style="margin-bottom:12px">
+            调试功能(MVP-APP-002)尚未实现,此 tab 暂不可用。
+          </el-alert>
+          <el-input v-model="systemPrompt" type="textarea" :rows="6" placeholder="System Prompt" disabled />
           <div class="row">
-            <el-input v-model="userInput" placeholder="输入用户消息" @keyup.enter="onPreview" style="flex:1" />
-            <el-button type="primary" :loading="streaming" @click="onPreview">调试</el-button>
+            <el-input v-model="userInput" placeholder="输入用户消息" disabled style="flex:1" />
+            <el-button type="primary" disabled>调试</el-button>
           </div>
           <div class="preview">{{ previewText || '调试输出将显示在此' }}</div>
         </el-tab-pane>
 
         <el-tab-pane label="知识库绑定" name="datasets">
-          <el-select v-model="boundDatasets" multiple filterable style="width:100%;max-width:560px" placeholder="选择知识库">
+          <el-alert type="info" :closable="false" show-icon style="margin-bottom:12px">
+            应用绑定知识库(MVP-APP-003)尚未实现。当前请在聊天页右侧手动选择知识库。
+          </el-alert>
+          <el-select v-model="boundDatasets" multiple filterable disabled style="width:100%;max-width:560px" placeholder="选择知识库">
             <el-option v-for="d in datasetOptions" :key="d.id" :label="d.name" :value="d.id" />
           </el-select>
-          <div class="row"><el-button type="primary" @click="ElMessage.success('已保存(mock)')">保存绑定</el-button></div>
         </el-tab-pane>
 
         <el-tab-pane v-if="app?.type === 'agent'" label="Agent 配置" name="agent">
@@ -60,47 +68,60 @@ import { onMounted, reactive, ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
-import { getApp, updateApp, getAgentConfig, putAgentConfig, previewStream, type App, type AgentConfig } from '@/api/apps'
-import { listProviderModels, type ProviderModel } from '@/api/providers'
+import { getApp, updateApp, getAgentConfig, putAgentConfig, type App, type AgentConfig } from '@/api/apps'
+import { listProviders, getProvider } from '@/api/providers'
 import { listMcpTools, type McpTool } from '@/api/mcpTools'
 import { listDatasets, type Dataset } from '@/api/datasets'
 import { ApiError } from '@/api/errors'
-import { useStreamChat } from '@/composables/useStreamChat'
 
 const route = useRoute(); const router = useRouter()
 const id = computed(() => Number(route.params.id))
-const loading = ref(false); const saving = ref(false)
+const loading = ref(false); const saving = ref(false); const loadingModels = ref(false)
 const tab = ref('basic')
 const app = ref<App | null>(null)
 const form = reactive({ name: '', description: '', provider_model_id: null as number | null })
 const systemPrompt = ref(''); const userInput = ref(''); const previewText = ref('')
-const modelOptions = ref<ProviderModel[]>([]); const toolOptions = ref<McpTool[]>([]); const datasetOptions = ref<Dataset[]>([])
+const llmModels = ref<{ id: number; label: string }[]>([]); const toolOptions = ref<McpTool[]>([]); const datasetOptions = ref<Dataset[]>([])
 const boundDatasets = ref<number[]>([])
 const agentForm = reactive<AgentConfig>({ max_iterations: 6, tool_ids: [], dataset_ids: [], temperature: 0.7, top_p: 0.9 })
-const { streaming } = useStreamChat()
+
+async function loadLLMModels() {
+  loadingModels.value = true
+  try {
+    const providers = await listProviders()
+    const opts: { id: number; label: string }[] = []
+    for (const p of providers) {
+      const detail = await getProvider(p.id)
+      for (const m of detail.models) {
+        if (m.capability === 'llm' && m.enabled) {
+          opts.push({ id: m.id, label: `${p.name} / ${m.model_name}` })
+        }
+      }
+    }
+    llmModels.value = opts
+  } catch (e) { ElMessage.error(e instanceof ApiError ? e.message : '加载模型失败') } finally { loadingModels.value = false }
+}
 
 async function load() {
   loading.value = true
   try {
-    const [a, pm, tools, ds] = await Promise.all([getApp(id.value), listProviderModels(1), listMcpTools(), listDatasets()])
+    const [a, tools, ds] = await Promise.all([getApp(id.value), listMcpTools(), listDatasets()])
     app.value = a; Object.assign(form, { name: a.name, description: a.description, provider_model_id: a.provider_model_id })
     systemPrompt.value = a.system_prompt
-    modelOptions.value = pm; toolOptions.value = tools.items; datasetOptions.value = ds.items
-    if (a.type === 'agent') { const cfg = await getAgentConfig(id.value); Object.assign(agentForm, cfg); boundDatasets.value = cfg.dataset_ids }
+    toolOptions.value = tools.items; datasetOptions.value = ds.items
+    await loadLLMModels()
+    if (a.type === 'agent') {
+      try { const cfg = await getAgentConfig(id.value); Object.assign(agentForm, cfg); boundDatasets.value = cfg.dataset_ids }
+      catch { /* agent-config 未实现(MVP-AGENT-001),agent app 暂不可配置 */ }
+    }
   } catch (e) { ElMessage.error(e instanceof ApiError ? e.message : '加载失败') } finally { loading.value = false }
 }
 async function onSaveBasic() {
   saving.value = true
-  try { await updateApp(id.value, { name: form.name, description: form.description, provider_model_id: form.provider_model_id ?? undefined, system_prompt: systemPrompt.value }); ElMessage.success('已保存') }
-  catch (e) { ElMessage.error(e instanceof ApiError ? e.message : '保存失败') } finally { saving.value = false }
-}
-function onPreview() {
-  previewText.value = ''
-  previewStream(id.value, { messages: [{ role: 'user', content: userInput.value }], system_prompt_override: systemPrompt.value }, {
-    onMessage: (d) => { previewText.value += d.delta },
-    onDone: () => ElMessage.success('调试完成'),
-    onError: (e) => ElMessage.error(e.message),
-  })
+  try {
+    await updateApp(id.value, { name: form.name, description: form.description, provider_model_id: form.provider_model_id ?? undefined, system_prompt: systemPrompt.value })
+    ElMessage.success('已保存')
+  } catch (e) { ElMessage.error(e instanceof ApiError ? e.message : '保存失败') } finally { saving.value = false }
 }
 async function onSaveAgent() {
   saving.value = true

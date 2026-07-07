@@ -64,6 +64,7 @@ func NewService(db *gorm.DB, resolver ProviderModelResolver, opts ...Option) *Se
 // ── apps + 会话管理 ──────────────────────────────────────────────
 
 // CreateApp 阶段0 admin 建 chat app。type 强制 chat、provider_model_id 必填。
+// (MVP-APP-001 决策2:仅允许 chat;agent/workflow 引擎就绪再开放)
 func (s *Service) CreateApp(ctx context.Context, ownerID int64, req CreateAppReq) (*App, error) {
 	if req.Type != AppTypeChat {
 		return nil, ErrInvalidAppType
@@ -86,9 +87,74 @@ func (s *Service) CreateApp(ctx context.Context, ownerID int64, req CreateAppReq
 	return a, nil
 }
 
-// ListApps 列 app;typeFilter 非空时过滤。
-func (s *Service) ListApps(ctx context.Context, typeFilter *AppType) ([]App, error) {
-	return s.repo.ListApps(ctx, typeFilter)
+// ListApps 列 app;typeFilter 非空时过滤;普通用户只看自己的,admin 见全部。
+func (s *Service) ListApps(ctx context.Context, typeFilter *AppType, userID int64, isAdmin bool) ([]App, error) {
+	return s.repo.ListApps(ctx, typeFilter, userID, isAdmin)
+}
+
+// GetApp 详情。仅 owner 或 admin(isAdmin)。
+func (s *Service) GetApp(ctx context.Context, id, userID int64, isAdmin bool) (*App, error) {
+	a, err := s.repo.GetAppByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !isAdmin && a.OwnerID != userID {
+		return nil, ErrForbidden
+	}
+	return a, nil
+}
+
+// UpdateApp 更新 app。仅 owner 或 admin。type 不可改(service 不接收 type 字段)。
+func (s *Service) UpdateApp(ctx context.Context, id, userID int64, isAdmin bool, req UpdateAppReq) (*App, error) {
+	a, err := s.repo.GetAppByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !isAdmin && a.OwnerID != userID {
+		return nil, ErrForbidden
+	}
+	fields := map[string]any{}
+	if req.Name != nil {
+		fields["name"] = *req.Name
+	}
+	if req.Description != nil {
+		fields["description"] = *req.Description
+	}
+	if req.ProviderModelID != nil {
+		if *req.ProviderModelID <= 0 {
+			return nil, ErrNoModel
+		}
+		fields["provider_model_id"] = *req.ProviderModelID
+	}
+	if req.SystemPrompt != nil {
+		fields["system_prompt"] = *req.SystemPrompt
+	}
+	if req.Config != nil {
+		fields["config"] = req.Config
+	}
+	if req.Published != nil {
+		fields["published"] = *req.Published
+	}
+	if len(fields) == 0 {
+		return a, nil // 无字段,幂等返回
+	}
+	if err := s.repo.UpdateApp(ctx, id, fields); err != nil {
+		return nil, err
+	}
+	return s.repo.GetAppByID(ctx, id)
+}
+
+// DeleteApp 软删除 app。仅 owner 或 admin。
+// 注:conversations/messages 保留(历史可查);app 软删后不再列出新会话。
+func (s *Service) DeleteApp(ctx context.Context, id, userID int64, isAdmin bool) error {
+	a, err := s.repo.GetAppByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !isAdmin && a.OwnerID != userID {
+		return ErrForbidden
+	}
+	return s.repo.DeleteApp(ctx, id)
 }
 
 // CreateConversation 在 app 下建会话。校验 app 存在且 type=chat。

@@ -15,7 +15,7 @@ export interface CreateAppReq {
   name: string; type: AppType; description?: string; provider_model_id?: number
   system_prompt?: string; config?: Record<string, unknown>
 }
-export type UpdateAppReq = Partial<CreateAppReq>
+export type UpdateAppReq = Partial<CreateAppReq> & { published?: boolean }
 export interface AgentConfig {
   max_iterations: number; tool_ids: number[]; dataset_ids: number[]
   temperature?: number; top_p?: number

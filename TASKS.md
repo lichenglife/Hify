@@ -412,10 +412,11 @@ MVP 阶段继续坚持：**每个业务能力同时包含后端 API、前端页�
 
 ### 2.2 应用管理与 Chatbot
 
-- [ ] MVP-APP-001 实现应用 CRUD 前后端闭环
+- [x] MVP-APP-001 实现应用 CRUD 前后端闭环
   - 产出：apps 管理 API 与页面，支持 `chat`、`agent`、`workflow` 类型。
   - 依赖：P0-JOINT-003。
   - 验收：admin 可管理全部；普通用户只能管理自己创建的应用。
+  - 完成记录(2026-07-07):补齐 apps CRUD(GET/PATCH/DELETE + 权限框架 owner/admin);type 限制仅 chat(agent/workflow 引擎未就绪);POST /apps 留 admin 组(决策1,普通用户暂不能建,验收"普通用户管理自己创建的"留待开放);前端 List.vue 加模型选择+发布切换+删除,Edit.vue PATCH 对齐+未实现 tab 容错提示。smoke 12-apps-crud.sh 验证:agent 400/chat 201/GET/PATCH/DELETE 204/软删 404。设计 docs/dev/app-crud-design.md。
 
 - [ ] MVP-APP-002 实现 Prompt 编辑与实时调试
   - 产出：Prompt 编辑器、变量预览、单轮调试 API 与页面。
