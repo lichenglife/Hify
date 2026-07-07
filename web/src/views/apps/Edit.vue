@@ -10,7 +10,7 @@
             <el-form-item label="描述"><el-input v-model="form.description" type="textarea" /></el-form-item>
             <el-form-item label="模型">
               <el-select v-model="form.provider_model_id" style="width:100%" placeholder="选择模型">
-                <el-option v-for="m in modelOptions" :key="m.id" :label="m.name" :value="m.id" />
+                <el-option v-for="m in modelOptions" :key="m.id" :label="m.model_name" :value="m.id" />
               </el-select>
             </el-form-item>
             <el-form-item><el-button type="primary" :loading="saving" @click="onSaveBasic">保存</el-button></el-form-item>

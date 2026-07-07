@@ -8,7 +8,7 @@
       <el-table :data="providers" v-loading="loading" size="default" empty-text="暂无供应商">
         <el-table-column prop="name" label="名称" min-width="140" />
         <el-table-column label="协议" width="150">
-          <template #default="{ row }"><el-tag size="small">{{ kindLabel(row.kind) }}</el-tag></template>
+          <template #default="{ row }"><el-tag size="small">{{ typeLabel(row.type) }}</el-tag></template>
         </el-table-column>
         <el-table-column prop="base_url" label="Base URL" min-width="220" show-overflow-tooltip />
         <el-table-column label="API Key" width="140">
@@ -39,10 +39,11 @@
         <el-form-item label="名称" prop="name">
           <el-input v-model="form.name" :disabled="!!form.id" placeholder="3-64 字符,全局唯一" />
         </el-form-item>
-        <el-form-item label="协议" prop="kind">
-          <el-select v-model="form.kind" :disabled="!!form.id" style="width:100%">
-            <el-option v-for="k in kinds" :key="k" :label="kindLabel(k)" :value="k" />
+        <el-form-item label="协议" prop="type">
+          <el-select v-model="form.type" :disabled="!!form.id" style="width:100%">
+            <el-option v-for="t in types" :key="t" :label="typeLabel(t)" :value="t" />
           </el-select>
+          <div class="field-hint">Ollama / vLLM / DeepSeek / 通义 / 智谱 / Kimi 均选 openai 兼容</div>
         </el-form-item>
         <el-form-item label="Base URL" prop="base_url">
           <el-input v-model="form.base_url" placeholder="https://api.openai.com/v1" />
@@ -68,11 +69,11 @@
     <!-- 供应商下挂的模型 -->
     <el-drawer v-model="detailVisible" title="供应商模型" size="680px">
       <el-table :data="models" size="default" empty-text="暂无模型">
-        <el-table-column prop="name" label="模型名" min-width="160" />
+        <el-table-column prop="model_name" label="模型名" min-width="160" />
         <el-table-column label="类型" width="110">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.kind === 'llm' ? 'primary' : 'success'">
-              {{ row.kind }}
+            <el-tag size="small" :type="row.capability === 'llm' ? 'primary' : 'success'">
+              {{ row.capability }}
             </el-tag>
           </template>
         </el-table-column>
@@ -96,13 +97,13 @@
       </el-table>
 
       <div class="add-model">
-        <el-input v-model="newModel.name" placeholder="模型名" style="width:170px" />
-        <el-select v-model="newModel.kind" style="width:120px">
+        <el-input v-model="newModel.model_name" placeholder="模型名" style="width:170px" />
+        <el-select v-model="newModel.capability" style="width:120px">
           <el-option label="llm" value="llm" />
           <el-option label="embedding" value="embedding" />
         </el-select>
         <el-input-number
-          v-if="newModel.kind === 'embedding'"
+          v-if="newModel.capability === 'embedding'"
           v-model="newModel.embedding_dim"
           :min="1"
           placeholder="维度"
@@ -132,18 +133,17 @@ import PageContainer from '@/components/PageContainer.vue'
 import {
   listProviders, getProvider, createProvider, updateProvider, deleteProvider,
   testProvider, createProviderModel, updateProviderModel, deleteProviderModel,
-  type ProviderListItem, type ProviderKind, type ProviderModel, type ModelKind,
+  type ProviderListItem, type ProviderType, type ProviderModel, type ModelCapability,
 } from '@/api/providers'
 import { ApiError } from '@/api/errors'
 
-const kinds: ProviderKind[] = ['openai-compatible', 'anthropic', 'gemini', 'ollama']
+const types: ProviderType[] = ['openai_compat', 'anthropic', 'gemini']
 
-function kindLabel(k: ProviderKind): string {
-  switch (k) {
-    case 'openai-compatible': return 'openai 兼容'
+function typeLabel(t: ProviderType): string {
+  switch (t) {
+    case 'openai_compat': return 'openai 兼容'
     case 'anthropic': return 'anthropic'
     case 'gemini': return 'gemini'
-    case 'ollama': return 'ollama'
   }
 }
 
@@ -157,7 +157,7 @@ const formRef = ref<FormInstance | null>(null)
 const form = reactive({
   id: null as number | null,
   name: '',
-  kind: 'openai-compatible' as ProviderKind,
+  type: 'openai_compat' as ProviderType,
   base_url: '',
   api_key: '',
   enabled: true,
@@ -167,7 +167,7 @@ const formRules: FormRules = {
     { required: true, message: '请输入名称', trigger: 'blur' },
     { min: 3, max: 64, message: '长度 3-64', trigger: 'blur' },
   ],
-  kind: [{ required: true, message: '请选择协议', trigger: 'change' }],
+  type: [{ required: true, message: '请选择协议', trigger: 'change' }],
   base_url: [{ required: true, message: '请输入 Base URL', trigger: 'blur' }],
   api_key: [
     {
@@ -187,8 +187,8 @@ const detailVisible = ref(false)
 const detailProviderId = ref<number | null>(null)
 const models = ref<ProviderModel[]>([])
 const newModel = reactive({
-  name: '',
-  kind: 'llm' as ModelKind,
+  model_name: '',
+  capability: 'llm' as ModelCapability,
   embedding_dim: 0,
   context_window: 0,
   is_default: false,
@@ -206,13 +206,13 @@ async function load() {
 }
 
 function openCreate() {
-  Object.assign(form, { id: null, name: '', kind: 'openai-compatible', base_url: '', api_key: '', enabled: true })
+  Object.assign(form, { id: null, name: '', type: 'openai_compat', base_url: '', api_key: '', enabled: true })
   formVisible.value = true
 }
 
 function openEdit(row: ProviderListItem) {
   Object.assign(form, {
-    id: row.id, name: row.name, kind: row.kind, base_url: row.base_url, api_key: '', enabled: row.enabled,
+    id: row.id, name: row.name, type: row.type, base_url: row.base_url, api_key: '', enabled: row.enabled,
   })
   formVisible.value = true
 }
@@ -229,7 +229,7 @@ async function onSave() {
       await updateProvider(form.id, patch)
     } else {
       await createProvider({
-        name: form.name, kind: form.kind, base_url: form.base_url, api_key: form.api_key, enabled: form.enabled,
+        name: form.name, type: form.type, base_url: form.base_url, api_key: form.api_key, enabled: form.enabled,
       })
     }
     ElMessage.success('已保存')
@@ -266,6 +266,7 @@ function codeHint(code: string): string {
   switch (code) {
     case 'provider_unauthorized': return 'API Key 无效: '
     case 'llm_timeout': return '连接超时: '
+    case 'llm_rate_limited': return '上游限流: '
     case 'provider_unavailable': return '上游不可用: '
     default: return ''
   }
@@ -306,24 +307,24 @@ async function refreshModels() {
 
 async function onAddModel() {
   if (!detailProviderId.value) return
-  if (!newModel.name.trim()) {
+  if (!newModel.model_name.trim()) {
     ElMessage.warning('请输入模型名')
     return
   }
-  if (newModel.kind === 'embedding' && (!newModel.embedding_dim || newModel.embedding_dim <= 0)) {
+  if (newModel.capability === 'embedding' && (!newModel.embedding_dim || newModel.embedding_dim <= 0)) {
     ElMessage.warning('embedding 模型需指定维度')
     return
   }
   try {
     await createProviderModel(detailProviderId.value, {
-      name: newModel.name.trim(),
-      kind: newModel.kind,
-      embedding_dim: newModel.kind === 'embedding' ? newModel.embedding_dim : undefined,
-      context_window: newModel.kind === 'llm' ? (newModel.context_window || undefined) : undefined,
+      model_name: newModel.model_name.trim(),
+      capability: newModel.capability,
+      embedding_dim: newModel.capability === 'embedding' ? newModel.embedding_dim : undefined,
+      context_window: newModel.capability === 'llm' ? (newModel.context_window || undefined) : undefined,
       is_default: newModel.is_default,
     })
     ElMessage.success('已添加')
-    Object.assign(newModel, { name: '', embedding_dim: 0, context_window: 0, is_default: false })
+    Object.assign(newModel, { model_name: '', embedding_dim: 0, context_window: 0, is_default: false })
     await refreshModels()
   } catch (e) {
     ElMessage.error(e instanceof ApiError ? e.message : '添加失败')
@@ -343,7 +344,7 @@ async function onToggleDefault(m: ProviderModel) {
 
 async function onDeleteModel(m: ProviderModel) {
   try {
-    await ElMessageBox.confirm(`删除模型「${m.name}」?`, '确认', { type: 'warning' })
+    await ElMessageBox.confirm(`删除模型「${m.model_name}」?`, '确认', { type: 'warning' })
   } catch {
     return
   }
@@ -362,6 +363,12 @@ onMounted(load)
 <style scoped>
 .card {
   border: 1px solid var(--hf-border-default);
+}
+.field-hint {
+  font-size: 12px;
+  color: var(--hf-color-text-secondary);
+  margin-top: 4px;
+  line-height: 1.4;
 }
 .add-model {
   display: flex;

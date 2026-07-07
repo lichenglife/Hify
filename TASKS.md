@@ -399,10 +399,11 @@ MVP 阶段继续坚持：**每个业务能力同时包含后端 API、前端页�
 
 ### 2.1 模型管理
 
-- [ ] MVP-MODEL-001 完善模型供应商管理 UI 与 API
+- [x] MVP-MODEL-001 完善模型供应商管理 UI 与 API
   - 产出：供应商列表、创建、编辑、启停、Key 更新、连通性测试。
   - 依赖：P0-JOINT-002。
   - 验收：admin 可管理；普通用户不可查看 Key；错误能区分认证失败、超时、限流、服务不可用。
+  - 完成记录(2026-07-07):阶段0 provider 域已实现后端 CRUD+test+admin 守卫+密文(响应只 api_key_hint);前端 UI 齐全(列表/编辑抽屉/启停/Key 留空不改/测试/模型管理)。本次修复前后端枚举漂移:前端 ProviderKind `openai-compatible`/`ollama` → ProviderType `openai_compat`/`anthropic`/`gemini`(对齐后端 chk_model_providers_type);ProviderModel `name`/`kind` → `model_name`/`capability`(对齐 ModelDTO);codeHint 补 `llm_rate_limited`。验证:后端接受 openai_compat 创建 ✓ / 拒绝 openai-compatible 400 ✓(此前前端创建会踩此 bug);pnpm build 通过。
 
 - [ ] MVP-MODEL-002 模型配置审计与安全加固
   - 产出：Key 更新记录、敏感字段脱敏、配置变更日志。

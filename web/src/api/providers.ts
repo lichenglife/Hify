@@ -1,14 +1,15 @@
-// 模型供应商域 API 封装。字段严格对齐后端 docs/dev/frontend-api-contract.md §5。
-// 后端 kind 枚举:openai-compatible / anthropic / gemini / ollama。
+// 模型供应商域 API 封装。字段严格对齐后端 dto.go + docs/dev/stage0-api-contracts.md §5。
+// 后端 type 枚举:openai_compat / anthropic / gemini(Ollama 走 openai_compat,不单列)。
+// 后端 capability 枚举:llm / embedding。
 import client from './client'
 
-export type ProviderKind = 'openai-compatible' | 'anthropic' | 'gemini' | 'ollama'
-export type ModelKind = 'llm' | 'embedding'
+export type ProviderType = 'openai_compat' | 'anthropic' | 'gemini'
+export type ModelCapability = 'llm' | 'embedding'
 
 export interface ModelProvider {
   id: number
   name: string
-  kind: ProviderKind
+  type: ProviderType
   base_url: string
   api_key_hint: string
   enabled: boolean
@@ -22,8 +23,8 @@ export interface ProviderListItem extends ModelProvider {
 export interface ProviderModel {
   id: number
   provider_id: number
-  name: string
-  kind: ModelKind
+  model_name: string
+  capability: ModelCapability
   embedding_dim?: number | null
   context_window?: number | null
   enabled: boolean
@@ -36,7 +37,7 @@ export interface ProviderDetail extends ModelProvider {
 
 export interface CreateProviderReq {
   name: string
-  kind: ProviderKind
+  type: ProviderType
   base_url: string
   api_key: string
   enabled?: boolean
@@ -49,8 +50,8 @@ export interface UpdateProviderReq {
 }
 
 export interface CreateProviderModelReq {
-  name: string
-  kind: ModelKind
+  model_name: string
+  capability: ModelCapability
   embedding_dim?: number
   context_window?: number
   is_default?: boolean

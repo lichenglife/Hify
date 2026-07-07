@@ -68,8 +68,8 @@ async function loadEmbeddingModels() {
     for (const p of providers) {
       const detail = await getProvider(p.id)
       for (const m of detail.models) {
-        if (m.kind === 'embedding' && m.enabled) {
-          opts.push({ id: m.id, label: `${p.name} / ${m.name} (${m.embedding_dim ?? '?'})` })
+        if (m.capability === 'embedding' && m.enabled) {
+          opts.push({ id: m.id, label: `${p.name} / ${m.model_name} (${m.embedding_dim ?? '?'})` })
         }
       }
     }
