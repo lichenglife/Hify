@@ -1,47 +1,59 @@
-# Hify 阶段 0 API 冒烟脚本
+# Hify 阶段 0 API 冒烟脚本(P0-QA-001)
 
-> 与 `docs/dev/stage0-api-contracts.md` 一一对应。  
-> 阶段 0 仅依赖 curl + jq；阶段 0 任何新增 API 必须在此目录补一条冒烟脚本，否则该接口不算完成。
+> 与 `docs/dev/stage0-api-contracts.md` 一一对应。
+> 阶段 0 仅依赖 curl + jq;阶段 0 任何新增 API 必须在此目录补一条冒烟脚本,否则该接口不算完成。
 
-## 目录约定
+## 快速复现(一键全跑)
 
-- `lib.sh`：通用环境变量与 helper（base URL、token 缓存、JSON pretty）。
-- `00-health.sh`：健康检查。
-- `01-auth-login.sh`：登录、保存 token。
-- `02-me.sh`：当前用户。
-- `03-provider-list.sh`：列出模型供应商（需 token）。
-- `04-provider-create.sh`：创建供应商 + 挂 llm 模型 + 详情；写入 `.provider_id` / `.provider_name`。
-- `05-provider-test.sh`：连通性测试 + 软删 + 同名重建（依赖 04）。
-- `06-chat-app-create.sh`：创建 chat app（admin,复用 04 的 llm model）；写入 `.app_id`。
-- `07-chat-stream.sh`：建会话 → SSE `/chat/stream` → 列历史消息（依赖 06）。
-- 后续接口按 `NN-domain-action.sh` 追加。
-
-> provider 脚本需要后端设置 `LLM_KEY_ENCRYPTION_KEY` 环境变量（AES-256-GCM master key,`openssl rand -hex 32`），否则创建供应商返回 503 `encryption_unavailable`。
-
-## 运行方式
-
-依赖：`bash`、`curl`、`jq`。
+前置:后端运行中(`make dev-backend` 或 `/tmp/hify-server` :8080 健康),`deployments/.env` 含通义 embedding key(`DASHSCOPE_EMBEDDING_*`)。
 
 ```bash
-# 启动后端（参考 backend/Makefile run）
-DATABASE_URL=postgres://hify:hify@127.0.0.1:5432/hify?sslmode=disable \
-REDIS_URL=redis://127.0.0.1:6379 \
-JWT_SECRET=dev-secret \
-make -C backend run
+# 一键全跑(推荐)
+bash docs/dev/api-smoke/run-all.sh
 
-# 在另一个终端执行：
-cd docs/dev/api-smoke
-./00-health.sh
-./01-auth-login.sh   # 会写入 .token
-./02-me.sh
+# 详细输出(各脚本完整输出)
+bash docs/dev/api-smoke/run-all.sh -v
+
+# 跳过 setup-llm(用已有 provider,不重新配置)
+bash docs/dev/api-smoke/run-all.sh --skip-setup
 ```
 
-环境变量覆盖：
+## 脚本顺序与依赖
 
-| 变量 | 默认值 |
-|------|--------|
-| `HIFY_API` | `http://127.0.0.1:8080` |
-| `HIFY_USERNAME` | `admin` |
-| `HIFY_PASSWORD` | `admin123` |
+| # | 脚本 | 验证 | 写入状态 |
+|---|---|---|---|
+| 00 | `00-health.sh` | 健康检查(db/redis) | — |
+| 01 | `01-auth-login.sh` | 登录,缓存 token | `.token` |
+| — | `setup-llm.sh` | 确保真实 LLM provider 就绪(DeepSeek chat + 通义 embedding,从 `.env` 读 key) | `.provider_id` `.deepseek_model_id` `.tongyi_model_id` |
+| 02 | `02-me.sh` | 当前用户 | — |
+| 03 | `03-provider-list.sh` | provider 列表 | — |
+| 04 | `04-provider-create.sh` | 创建 provider + 挂模型 + 密文校验 | `.provider_id` |
+| 05 | `05-provider-test.sh` | 连通性测试 + 软删 + name 占用 409 | — |
+| 06 | `06-chat-app-create.sh` | 建 chat app | `.app_id` |
+| 07 | `07-chat-stream.sh` | SSE 流式对话 + 历史入库 | — |
+| 09 | `09-dataset-create.sh` | 建知识库(绑 embedding model) | `.rag_dataset_id` |
+| 10 | `10-doc-upload.sh` | 上传 MD → 分段+embedding → indexed | `.rag_doc_id` |
+| 11 | `11-rag-chat-stream.sh` | RAG 对话(基于资料回答) | — |
 
-token 缓存：`docs/dev/api-smoke/.token`（已在 `.gitignore` 忽略，下方一并提交）。
+**跳过 `08-llm-chat.sh`**:含真实 DeepSeek key,已 gitignore,其验证场景由 04+06+07+11 真实流程覆盖。
+**后续接口**按 `NN-domain-action.sh` 追加。
+
+> provider 脚本需要后端设置 `LLM_KEY_ENCRYPTION_KEY` 环境变量(AES-256-GCM master key,`openssl rand -hex 32`),否则创建供应商返回 503 `encryption_unavailable`。
+
+## 环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `HIFY_API` | `http://127.0.0.1:8080` | 后端地址 |
+| `HIFY_USERNAME` | `admin` | 登录用户 |
+| `HIFY_PASSWORD` | `admin12345` | 登录密码 |
+| `ENV_FILE` | `<repo>/deployments/.env` | setup-llm 读 key 的 env 文件 |
+
+依赖:`bash`、`curl`、`jq`。
+
+## Key 保护
+
+- 真实 key(DeepSeek / 通义)明文仅存 `deployments/.env`(gitignored)。
+- provider 记录经 API 写入 DB,api_key AES-GCM 密文加密。
+- `.gitignore` 忽略所有含 id/token 的状态文件 + `08-llm-chat.sh`。
+- token 缓存:`.token`(已 gitignore)。
