@@ -4,4 +4,8 @@
 .provider_name
 .deepseek_model_id
 .deepseek_app_id
+.tongyi_provider_id
+.tongyi_model_id
+.rag_dataset_id
+.rag_doc_id
 08-llm-chat.sh
