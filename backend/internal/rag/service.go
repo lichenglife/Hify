@@ -91,15 +91,13 @@ func (s *Service) CreateDataset(ctx context.Context, ownerID int64, req CreateDa
 	return d, nil
 }
 
-// GetDataset 详情 + 文档计数 + model_name(展示用)。仅 owner 或 admin。
+// GetDataset 详情 + 文档计数 + model_name(展示用)。MVP-RAG-001:所有人可读。
 func (s *Service) GetDataset(ctx context.Context, id, userID int64, isAdmin bool) (DatasetResp, error) {
 	d, err := s.repo.GetDatasetByID(ctx, id)
 	if err != nil {
 		return DatasetResp{}, err
 	}
-	if !isAdmin && d.OwnerID != userID {
-		return DatasetResp{}, ErrForbidden
-	}
+	// 所有人可读,不校验 owner(仅写操作校验)
 	modelName := ""
 	if s.resolver != nil {
 		if name, err := s.resolver.ModelName(ctx, d.EmbeddingModelID); err == nil {
@@ -110,9 +108,9 @@ func (s *Service) GetDataset(ctx context.Context, id, userID int64, isAdmin bool
 	return toDatasetResp(d, modelName, docCount), nil
 }
 
-// ListDatasets 列表(自己的;admin 全部),含 model_name + 文档计数。
-func (s *Service) ListDatasets(ctx context.Context, userID int64, isAdmin bool) ([]DatasetResp, error) {
-	ds, err := s.repo.ListDatasets(ctx, userID, isAdmin)
+// ListDatasets 列表(MVP-RAG-001:所有人可读),含 model_name + 文档计数。
+func (s *Service) ListDatasets(ctx context.Context) ([]DatasetResp, error) {
+	ds, err := s.repo.ListDatasets(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -128,6 +126,45 @@ func (s *Service) ListDatasets(ctx context.Context, userID int64, isAdmin bool) 
 		out = append(out, toDatasetResp(&ds[i], modelName, docCount))
 	}
 	return out, nil
+}
+
+// UpdateDataset 更新 dataset(name/description)。仅 owner 或 admin。
+// embedding_model_id/embedding_dim 不可改(§3.5 硬约束,service 不接收)。
+func (s *Service) UpdateDataset(ctx context.Context, id, userID int64, isAdmin bool, req UpdateDatasetReq) (*Dataset, error) {
+	d, err := s.repo.GetDatasetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !isAdmin && d.OwnerID != userID {
+		return nil, ErrForbidden
+	}
+	fields := map[string]any{}
+	if req.Name != nil {
+		fields["name"] = *req.Name
+	}
+	if req.Description != nil {
+		fields["description"] = *req.Description
+	}
+	if len(fields) == 0 {
+		return d, nil
+	}
+	if err := s.repo.UpdateDataset(ctx, id, fields); err != nil {
+		return nil, err
+	}
+	return s.repo.GetDatasetByID(ctx, id)
+}
+
+// ResolveModelName 返回 embedding model 的展示名(供 handler 补响应字段)。
+func (s *Service) ResolveModelName(ctx context.Context, modelID int64) (string, error) {
+	if s.resolver == nil {
+		return "", nil
+	}
+	return s.resolver.ModelName(ctx, modelID)
+}
+
+// CountDocuments 返回 dataset 下文档数(供 handler 补响应字段)。
+func (s *Service) CountDocuments(ctx context.Context, datasetID int64) (int, error) {
+	return s.repo.CountDocumentsByDataset(ctx, datasetID)
 }
 
 // DeleteDataset 软删除。仅 owner 或 admin。

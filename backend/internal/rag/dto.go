@@ -12,6 +12,12 @@ type CreateDatasetReq struct {
 	EmbeddingModelID int64  `json:"embedding_model_id" binding:"required"`
 }
 
+// UpdateDatasetReq 更新 dataset(MVP-RAG-001)。embedding_model_id/embedding_dim 不可改(§3.5)。
+type UpdateDatasetReq struct {
+	Name        *string `json:"name,omitempty" binding:"omitempty,min=3,max=64"`
+	Description *string `json:"description,omitempty"`
+}
+
 // ── 响应 DTO ─────────────────────────────────────────────────────
 
 // DatasetResp 知识库对外表示。embedding_model 为展示用 model_name(经 resolver.ModelName join)。

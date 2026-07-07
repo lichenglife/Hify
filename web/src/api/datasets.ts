@@ -52,6 +52,10 @@ export async function getDataset(id: number): Promise<Dataset> {
 export async function deleteDataset(id: number): Promise<void> {
   await client.delete(`/datasets/${id}`)
 }
+export async function updateDataset(id: number, patch: { name?: string; description?: string }): Promise<Dataset> {
+  const resp = await client.patch<Dataset>(`/datasets/${id}`, patch)
+  return resp.data
+}
 export async function listDocuments(id: number): Promise<ListResp<Document>> {
   const resp = await client.get<ListResp<Document>>(`/datasets/${id}/documents`)
   return resp.data

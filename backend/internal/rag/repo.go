@@ -35,14 +35,23 @@ func (r *repo) GetDatasetByID(ctx context.Context, id int64) (*Dataset, error) {
 	return &d, nil
 }
 
-// ListDatasets 列未软删 dataset。isAdmin=true 见全部;否则仅 owner 自己。阶段0 不分页(小表)。
-func (r *repo) ListDatasets(ctx context.Context, ownerID int64, isAdmin bool) ([]Dataset, error) {
+// ListDatasets 列未软删 dataset。MVP-RAG-001:所有人可读(不过滤 owner),前端据 owner_id 判断可编辑性。
+func (r *repo) ListDatasets(ctx context.Context) ([]Dataset, error) {
 	var ds []Dataset
 	q := r.db.WithContext(ctx).Order("created_at DESC, id DESC").Limit(200)
-	if !isAdmin {
-		q = q.Where("owner_id = ?", ownerID)
-	}
 	return ds, q.Find(&ds).Error
+}
+
+// UpdateDataset 按字段选择性更新。embedding_model_id/embedding_dim 不可改(§3.5,service 不传)。
+func (r *repo) UpdateDataset(ctx context.Context, id int64, fields map[string]any) error {
+	res := r.db.WithContext(ctx).Model(&Dataset{}).Where("id = ?", id).Updates(fields)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrDatasetNotFound
+	}
+	return nil
 }
 
 // GetDatasetsByIDs 批量取 dataset(供 Retrieve 按 embedding_model 分组)。未软删。

@@ -432,10 +432,11 @@ MVP 阶段继续坚持：**每个业务能力同时包含后端 API、前端页�
 
 ### 2.3 知识库与 RAG 完整化
 
-- [ ] MVP-RAG-001 完善知识库管理 UI 与权限
+- [x] MVP-RAG-001 完善知识库管理 UI 与权限
   - 产出：dataset 列表、详情、编辑、删除、文档列表页面。
   - 依赖：P0-JOINT-004。
   - 验收：所有人可读；普通用户只管理自己创建的知识库。
+  - 完成记录(2026-07-07):ListDatasets/GetDataset 改所有人可读(响应带 owner_id 供前端判断);加 UpdateDataset(name/description,embedding_model_id/dim 不可改 §3.5)+ PATCH /datasets/:id;前端 List.vue 加编辑对话框 + canManage 权限按钮(isAdmin 或 owner)。smoke 验证:PATCH 200/列表含 owner_id/GET 200。
 
 - [ ] MVP-RAG-002 接入 Python parser 服务
   - 产出：`parser/` FastAPI 服务、Go 调用 client、PDF/Word 支持。

@@ -52,6 +52,7 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 	rg.GET("/datasets", h.listDatasets)
 	rg.POST("/datasets", h.createDataset)
 	rg.GET("/datasets/:id", h.getDataset)
+	rg.PATCH("/datasets/:id", h.updateDataset)
 	rg.DELETE("/datasets/:id", h.deleteDataset)
 	rg.GET("/datasets/:id/documents", h.listDocuments)
 	rg.POST("/datasets/:id/documents", h.uploadDocument)
@@ -85,7 +86,8 @@ func (h *Handler) listDatasets(c *gin.Context) {
 		httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
 		return
 	}
-	items, err := h.svc.ListDatasets(c.Request.Context(), uid, h.isAdminSafe(c))
+	_ = uid // MVP-RAG-001:所有人可读,不按 owner 过滤;保留鉴权(需登录)
+	items, err := h.svc.ListDatasets(c.Request.Context())
 	if err != nil {
 		writeErr(c, err)
 		return
@@ -109,6 +111,35 @@ func (h *Handler) getDataset(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, resp)
+}
+
+func (h *Handler) updateDataset(c *gin.Context) {
+	id, ok := parseID(c, "id")
+	if !ok {
+		return
+	}
+	var req UpdateDatasetReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.WriteError(c, http.StatusBadRequest, "validation_failed", err.Error())
+		return
+	}
+	uid, ok := h.currentUserID(c)
+	if !ok {
+		httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+	d, err := h.svc.UpdateDataset(c.Request.Context(), id, uid, h.isAdminSafe(c), req)
+	if err != nil {
+		writeErr(c, err)
+		return
+	}
+	// 补 model_name + doc_count(UpdateDataset 只返回 model,响应需完整)
+	modelName := ""
+	if name, err := h.svc.ResolveModelName(c.Request.Context(), d.EmbeddingModelID); err == nil {
+		modelName = name
+	}
+	docCount, _ := h.svc.CountDocuments(c.Request.Context(), id)
+	c.JSON(http.StatusOK, toDatasetResp(d, modelName, docCount))
 }
 
 func (h *Handler) deleteDataset(c *gin.Context) {
