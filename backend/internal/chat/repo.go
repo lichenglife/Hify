@@ -209,6 +209,34 @@ func (r *repo) AppReferencesModel(ctx context.Context, modelID int64) (bool, err
 	return n > 0, err
 }
 
+// ── app_datasets(MVP-APP-003)──────────────────────────────────────
+
+// ListAppDatasetIDs 返回 app 绑定的 dataset_id 列表。
+func (r *repo) ListAppDatasetIDs(ctx context.Context, appID int64) ([]int64, error) {
+	var ids []int64
+	err := r.db.WithContext(ctx).Model(&AppDataset{}).
+		Where("app_id = ?", appID).
+		Pluck("dataset_id", &ids).Error
+	return ids, err
+}
+
+// ReplaceAppDatasets 事务内替换 app 的绑定(全删 + 全插)。调用方负责权限校验。
+func (r *repo) ReplaceAppDatasets(ctx context.Context, appID int64, datasetIDs []int64) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("app_id = ?", appID).Delete(&AppDataset{}).Error; err != nil {
+			return err
+		}
+		if len(datasetIDs) == 0 {
+			return nil
+		}
+		rows := make([]AppDataset, len(datasetIDs))
+		for i, did := range datasetIDs {
+			rows[i] = AppDataset{AppID: appID, DatasetID: did}
+		}
+		return tx.Create(&rows).Error
+	})
+}
+
 // ── keyset cursor(不透明 base64)────────────────────────────────
 
 // cursor 是 keyset 分页的游标内部表示 (created_at, id)。

@@ -44,6 +44,14 @@ export async function updateApp(id: number, patch: UpdateAppReq): Promise<App> {
 export async function deleteApp(id: number): Promise<void> {
   await client.delete(`/apps/${id}`)
 }
+// 应用绑定知识库(MVP-APP-003)
+export async function getAppDatasets(id: number): Promise<number[]> {
+  const resp = await client.get<{ dataset_ids: number[] }>(`/apps/${id}/datasets`)
+  return resp.data.dataset_ids ?? []
+}
+export async function setAppDatasets(id: number, datasetIds: number[]): Promise<void> {
+  await client.put(`/apps/${id}/datasets`, { dataset_ids: datasetIds })
+}
 export async function publishApp(id: number): Promise<App> {
   const resp = await client.post<App>(`/apps/${id}/publish`)
   return resp.data

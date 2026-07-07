@@ -91,7 +91,7 @@ func truncateDataQuiet(dsn string) {
 		return
 	}
 	defer db.Close()
-	_, _ = db.Exec(`TRUNCATE users, model_providers, provider_models, apps, conversations, messages, datasets, documents, document_chunks RESTART IDENTITY CASCADE;`)
+	_, _ = db.Exec(`TRUNCATE users, model_providers, provider_models, apps, conversations, messages, datasets, documents, document_chunks, app_datasets RESTART IDENTITY CASCADE;`)
 }
 
 // TestProviderMigration_IdempotentUp 验收:连续 up 两次(第二次 ErrNoChange)不报错,
@@ -129,9 +129,9 @@ func TestProviderMigration_DownUp(t *testing.T) {
 	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		t.Fatalf("first up: %v", err)
 	}
-	// 回退撤掉 provider 迁移(000003);000004(chat)/000005(rag)在其后,需回退 3 步才能 drop model_providers。
-	if err := m.Steps(-3); err != nil {
-		t.Fatalf("down 3 steps: %v", err)
+	// 回退撤掉 provider 迁移(000003);000004(chat)/000005(rag)/000006(app_datasets)在其后,需回退 4 步才能 drop model_providers。
+	if err := m.Steps(-4); err != nil {
+		t.Fatalf("down 4 steps: %v", err)
 	}
 
 	db, err := sql.Open("pgx", dsn)

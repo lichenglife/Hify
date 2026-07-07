@@ -157,6 +157,47 @@ func (s *Service) DeleteApp(ctx context.Context, id, userID int64, isAdmin bool)
 	return s.repo.DeleteApp(ctx, id)
 }
 
+// ── 应用绑定知识库(MVP-APP-003)──────────────────────────────────
+
+// GetAppDatasets 返回 app 绑定的 dataset_id 列表。仅 owner 或 admin。
+// 返回 []int64(chat 不 import rag.Dataset 类型;前端用 id 调 rag listDatasets 展示名字)。
+func (s *Service) GetAppDatasets(ctx context.Context, appID, userID int64, isAdmin bool) ([]int64, error) {
+	a, err := s.repo.GetAppByID(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	if !isAdmin && a.OwnerID != userID {
+		return nil, ErrForbidden
+	}
+	return s.repo.ListAppDatasetIDs(ctx, appID)
+}
+
+// SetAppDatasets 替换 app 的知识库绑定(PUT 语义,全替换)。仅 owner 或 admin。
+func (s *Service) SetAppDatasets(ctx context.Context, appID, userID int64, isAdmin bool, datasetIDs []int64) error {
+	a, err := s.repo.GetAppByID(ctx, appID)
+	if err != nil {
+		return err
+	}
+	if !isAdmin && a.OwnerID != userID {
+		return ErrForbidden
+	}
+	return s.repo.ReplaceAppDatasets(ctx, appID, datasetIDs)
+}
+
+// resolveDatasetIDs 解析聊天用的 dataset_ids:请求显式传非空 → 用请求;
+// 否则用 app 绑定的(宽松语义,决策3:空数组或不传都用 app 绑定)。
+func (s *Service) resolveDatasetIDs(ctx context.Context, appID int64, reqDatasetIDs []int64) []int64 {
+	if len(reqDatasetIDs) > 0 {
+		return reqDatasetIDs
+	}
+	ids, err := s.repo.ListAppDatasetIDs(ctx, appID)
+	if err != nil {
+		s.logger.Warn("load app_datasets failed, skip RAG", "err", err, "app", appID)
+		return nil
+	}
+	return ids
+}
+
 // CreateConversation 在 app 下建会话。校验 app 存在且 type=chat。
 func (s *Service) CreateConversation(ctx context.Context, appID, userID int64, req CreateConversationReq) (*Conversation, error) {
 	a, err := s.repo.GetAppByID(ctx, appID)
@@ -272,13 +313,13 @@ func (s *Service) StreamChat(ctx context.Context, convID int64, content string, 
 		return nil, ErrNoModel
 	}
 
-	// RAG:dataset_ids 非空 + retriever 就绪 → 检索 chunk 拼 system prompt。
-	// 检索失败不阻断对话(降级为无 RAG 上下文),仅记日志。
+	// RAG:解析 dataset_ids(请求显式传 → 用请求;否则用 app 绑定,MVP-APP-003 决策3)。
+	resolvedIDs := s.resolveDatasetIDs(ctx, conv.AppID, datasetIDs)
 	var ragCtx string
-	if len(datasetIDs) > 0 && s.retriever != nil {
-		chunks, err := s.retriever.Retrieve(ctx, datasetIDs, content, 5)
+	if len(resolvedIDs) > 0 && s.retriever != nil {
+		chunks, err := s.retriever.Retrieve(ctx, resolvedIDs, content, 5)
 		if err != nil {
-			s.logger.Warn("rag retrieve failed, continue without context", "err", err, "dataset_ids", datasetIDs)
+			s.logger.Warn("rag retrieve failed, continue without context", "err", err, "dataset_ids", resolvedIDs)
 		} else {
 			ragCtx = formatChunks(chunks)
 		}
@@ -410,10 +451,11 @@ func (s *Service) PreviewStream(ctx context.Context, appID, userID int64, isAdmi
 		sysPrompt = app.SystemPrompt
 	}
 
-	// RAG 检索(决策2):dataset_ids 非空 + retriever 就绪 → 检索拼 prompt。失败降级(不阻断)。
+	// RAG 检索(决策2):解析 dataset_ids(请求传 → 用请求;否则用 app 绑定,决策3宽松语义)。
+	resolvedIDs := s.resolveDatasetIDs(ctx, appID, req.DatasetIDs)
 	var ragCtx string
-	if len(req.DatasetIDs) > 0 && s.retriever != nil {
-		chunks, err := s.retriever.Retrieve(ctx, req.DatasetIDs, userContent, 5)
+	if len(resolvedIDs) > 0 && s.retriever != nil {
+		chunks, err := s.retriever.Retrieve(ctx, resolvedIDs, userContent, 5)
 		if err != nil {
 			s.logger.Warn("preview rag retrieve failed, continue without context", "err", err)
 		} else {

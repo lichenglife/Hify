@@ -56,6 +56,8 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 	rg.DELETE("/apps/:id", h.deleteApp)
 	rg.POST("/apps/:id/conversations", h.createConversation)
 	rg.POST("/apps/:id/preview/stream", h.previewStream)
+	rg.GET("/apps/:id/datasets", h.getAppDatasets)
+	rg.PUT("/apps/:id/datasets", h.setAppDatasets)
 	rg.GET("/conversations", h.listConversations)
 	rg.GET("/conversations/:id/messages", h.listMessages)
 	rg.POST("/conversations/:id/chat/stream", h.streamChat)
@@ -331,6 +333,48 @@ func (h *Handler) previewStream(c *gin.Context) {
 }
 
 // ── 辅助 ─────────────────────────────────────────────────────────
+
+// getAppDatasets 返回 app 绑定的 dataset_id 列表(MVP-APP-003)。
+func (h *Handler) getAppDatasets(c *gin.Context) {
+	id, ok := parseID(c, "id")
+	if !ok {
+		return
+	}
+	uid, ok := h.currentUserID(c)
+	if !ok {
+		httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+	ids, err := h.svc.GetAppDatasets(c.Request.Context(), id, uid, h.isAdminSafe(c))
+	if err != nil {
+		writeErr(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, AppDatasetsResp{DatasetIDs: ids})
+}
+
+// setAppDatasets 替换 app 的知识库绑定(PUT 语义,MVP-APP-003)。
+func (h *Handler) setAppDatasets(c *gin.Context) {
+	id, ok := parseID(c, "id")
+	if !ok {
+		return
+	}
+	var req SetAppDatasetsReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.WriteError(c, http.StatusBadRequest, "validation_failed", err.Error())
+		return
+	}
+	uid, ok := h.currentUserID(c)
+	if !ok {
+		httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+	if err := h.svc.SetAppDatasets(c.Request.Context(), id, uid, h.isAdminSafe(c), req.DatasetIDs); err != nil {
+		writeErr(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
 
 func (h *Handler) currentUserID(c *gin.Context) (int64, bool) {
 	if h.userID == nil {

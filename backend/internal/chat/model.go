@@ -46,6 +46,16 @@ type App struct {
 
 func (App) TableName() string { return "apps" }
 
+// AppDataset 是 app_datasets 关系表(MVP-APP-003)。归 chat 域(apps 归 chat,关联表随主表)。
+// 复合主键 (app_id, dataset_id);chat 只存 dataset_id,不引用 rag.Dataset 类型(rag 不感知 app,§11)。
+type AppDataset struct {
+	AppID     int64     `gorm:"column:app_id;primaryKey"`
+	DatasetID int64     `gorm:"column:dataset_id;primaryKey"`
+	CreatedAt time.Time `gorm:"not null;default:now()"`
+}
+
+func (AppDataset) TableName() string { return "app_datasets" }
+
 // Conversation 是 conversations 表的 GORM 模型。硬删除 + ON DELETE CASCADE messages。
 // user_id 为行为发生者(§7.3);last_message_at 由消息存储事务维护。
 type Conversation struct {

@@ -35,11 +35,12 @@
 
         <el-tab-pane label="知识库绑定" name="datasets">
           <el-alert type="info" :closable="false" show-icon style="margin-bottom:12px">
-            应用绑定知识库(MVP-APP-003)尚未实现。当前请在聊天页右侧手动选择知识库。
+            绑定后,聊天时默认检索这些知识库(请求未显式传 dataset_ids 时生效)。
           </el-alert>
-          <el-select v-model="boundDatasets" multiple filterable disabled style="width:100%;max-width:560px" placeholder="选择知识库">
+          <el-select v-model="boundDatasets" multiple filterable style="width:100%;max-width:560px" placeholder="选择知识库">
             <el-option v-for="d in datasetOptions" :key="d.id" :label="d.name" :value="d.id" />
           </el-select>
+          <div class="row"><el-button type="primary" :loading="savingDatasets" @click="onSaveDatasets">保存绑定</el-button></div>
         </el-tab-pane>
 
         <el-tab-pane v-if="app?.type === 'agent'" label="Agent 配置" name="agent">
@@ -69,7 +70,7 @@ import { onMounted, reactive, ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
-import { getApp, updateApp, getAgentConfig, putAgentConfig, previewStream, type App, type AgentConfig } from '@/api/apps'
+import { getApp, updateApp, getAgentConfig, putAgentConfig, previewStream, getAppDatasets, setAppDatasets, type App, type AgentConfig } from '@/api/apps'
 import { listProviders, getProvider } from '@/api/providers'
 import { listMcpTools, type McpTool } from '@/api/mcpTools'
 import { listDatasets, type Dataset } from '@/api/datasets'
@@ -77,7 +78,7 @@ import { ApiError } from '@/api/errors'
 
 const route = useRoute(); const router = useRouter()
 const id = computed(() => Number(route.params.id))
-const loading = ref(false); const saving = ref(false); const loadingModels = ref(false)
+const loading = ref(false); const saving = ref(false); const savingDatasets = ref(false); const loadingModels = ref(false)
 const tab = ref('basic')
 const app = ref<App | null>(null)
 const form = reactive({ name: '', description: '', provider_model_id: null as number | null })
@@ -112,6 +113,7 @@ async function load() {
     app.value = a; Object.assign(form, { name: a.name, description: a.description, provider_model_id: a.provider_model_id })
     systemPrompt.value = a.system_prompt
     toolOptions.value = tools.items; datasetOptions.value = ds.items
+    boundDatasets.value = await getAppDatasets(id.value)
     await loadLLMModels()
     if (a.type === 'agent') {
       try { const cfg = await getAgentConfig(id.value); Object.assign(agentForm, cfg); boundDatasets.value = cfg.dataset_ids }
@@ -140,6 +142,11 @@ function onPreview() {
   })
 }
 function stop() { if (previewCtrl) { previewCtrl.abort(); previewCtrl = null }; streaming.value = false }
+async function onSaveDatasets() {
+  savingDatasets.value = true
+  try { await setAppDatasets(id.value, boundDatasets.value); ElMessage.success('已保存绑定') }
+  catch (e) { ElMessage.error(e instanceof ApiError ? e.message : '保存失败') } finally { savingDatasets.value = false }
+}
 async function onSaveAgent() {
   saving.value = true
   try { await putAgentConfig(id.value, agentForm); ElMessage.success('已保存') }

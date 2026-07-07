@@ -424,10 +424,11 @@ MVP 阶段继续坚持：**每个业务能力同时包含后端 API、前端页�
   - 验收：修改 Prompt 后可立即调试；不做版本管理和多模型对比。
   - 完成记录(2026-07-07):`POST /apps/:id/preview/stream` 单轮 SSE 调试,不入库(不建会话/不存消息);system_prompt_override 覆盖 app 配置;支持 dataset_ids RAG 检索(决策2);messages 只取最后一条 user(决策3);不做变量预览(决策1,留 backlog)。前端 Edit.vue "Prompt 调试" tab 接入 previewStream + 停止按钮 + done tokens 提示。smoke 13-app-preview.sh 验证:流式回答 + done tokens(prompt16/completion247)+ 不入库(messages 表无调试消息)。
 
-- [ ] MVP-APP-003 支持应用绑定知识库
+- [x] MVP-APP-003 支持应用绑定知识库
   - 产出：`app_datasets` 关系表、绑定 API 与页面。
   - 依赖：MVP-APP-001、P0-RAG-002。
   - 验收：聊天时默认检索应用绑定的 dataset，替代阶段 0 临时 `dataset_ids`。
+  - 完成记录(2026-07-07):迁移 000006 app_datasets(复合主键,归 chat 域);GET/PUT /apps/:id/datasets(PUT 替换语义);StreamChat/PreviewStream 用 resolveDatasetIDs(请求显式传优先,否则用 app 绑定,决策3宽松语义);前端 Edit.vue 知识库绑定 tab 接入。smoke 14-app-datasets.sh 验证:绑定 204/GET 含/聊天不传 dataset_ids 自动用绑定(DeepSeek 据资料回答退款流程)/解绑。修 setup-llm.sh(遍历 provider 找有 enabled llm model 的,跳过 embedding-only)。
 
 ### 2.3 知识库与 RAG 完整化
 

@@ -71,14 +71,16 @@ if [[ -n "$DEEPSEEK_KEY" ]]; then
   ds_pid=$(ensure_provider "$DS_NAME" "openai_compat" "$DEEPSEEK_URL" "$DEEPSEEK_KEY")
   ds_mid=$(ensure_model "$ds_pid" "$DEEPSEEK_MODEL" "llm")
 else
-  # .env 无 DeepSeek key(此前直接经 API 写入 DB)→ 查现有 openai_compat llm provider 复用。
+  # .env 无 DeepSeek key(此前直接经 API 写入 DB)→ 遍历 provider 找有 enabled llm model 的。
   echo "DEEPSEEK key not in .env, reuse existing llm provider from DB"
-  ds_pid=$(curl -sS "$HIFY_API/api/model-providers" -H "Authorization: Bearer $token" \
-    | jq -r '[.items[] | select(.type=="openai_compat" and .enabled==true)][0].id // empty' 2>/dev/null || true)
-  [[ -n "$ds_pid" ]] || { echo "no openai_compat provider in DB; set DEEPSEEK_API_KEY in .env" >&2; exit 1; }
-  ds_mid=$(curl -sS "$HIFY_API/api/model-providers/$ds_pid" -H "Authorization: Bearer $token" \
-    | jq -r '[.models[] | select(.capability=="llm" and .enabled==true)][0].id // empty' 2>/dev/null || true)
-  [[ -n "$ds_mid" ]] || { echo "no llm model under provider $ds_pid; create one via provider API" >&2; exit 1; }
+  ds_pid=""
+  ds_mid=""
+  for pid in $(curl -sS "$HIFY_API/api/model-providers" -H "Authorization: Bearer $token" | jq -r '.items[].id' 2>/dev/null); do
+    mid=$(curl -sS "$HIFY_API/api/model-providers/$pid" -H "Authorization: Bearer $token" \
+      | jq -r '[.models[] | select(.capability=="llm" and .enabled==true)][0].id // empty' 2>/dev/null)
+    if [[ -n "$mid" ]]; then ds_pid="$pid"; ds_mid="$mid"; break; fi
+  done
+  [[ -n "$ds_pid" ]] || { echo "no provider with enabled llm model; set DEEPSEEK_API_KEY in .env or create via provider API" >&2; exit 1; }
 fi
 echo "deepseek provider id=$ds_pid model id=$ds_mid"
 echo "$ds_pid" > "$SMOKE_DIR/.provider_id"

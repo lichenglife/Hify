@@ -50,6 +50,16 @@ type PreviewMessage struct {
 	Content string `json:"content" binding:"required"`
 }
 
+// SetAppDatasetsReq 绑定知识库(MVP-APP-003)。PUT 语义:替换全部绑定。
+type SetAppDatasetsReq struct {
+	DatasetIDs []int64 `json:"dataset_ids" binding:"required"`
+}
+
+// AppDatasetsResp app 绑定的 dataset_id 列表。
+type AppDatasetsResp struct {
+	DatasetIDs []int64 `json:"dataset_ids"`
+}
+
 // ── 响应 DTO ─────────────────────────────────────────────────────
 
 // AppResp 应用对外表示。永远不含敏感字段。
