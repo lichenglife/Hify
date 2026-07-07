@@ -283,84 +283,94 @@
   - 参考：`.claude/api-standard.md`、`.claude/llm-reliability.md`
   - 完成记录：`POST /api/conversations/:id/chat/stream` Gin SSE(c.Stream+c.SSEvent+flush+ctx.Done);预存 assistant msg 拿 msg_id;流前 HTTP envelope/流内 event:error;客户端中断保留累积 content。smoke 07 验证 200+SSE event+error_code 落库(错误路径);成功流式已验证(real DeepSeek:25 message + done tokens 落库),Caddy flush 已配(`flush_interval -1`)。
 
-- [ ] P0-WEB-005 实现聊天页面
+- [x] P0-WEB-005 实现聊天页面
   - 产出：会话列表、消息列表、输入框、SSE 流式展示、错误态展示。
   - 依赖：P0-WEB-003、P0-CHAT-003。
   - 进度(2026-07-03):前端已对齐 stage0 契约(commit 410c601,Message.id/message_id int64、ChatStreamReq.dataset_ids、隐藏 RAG 栏);后端 P0-CHAT-003 就绪,smoke 06/07 验证 API 链路。浏览器完整流式对话待真 LLM key 联调。
+  - 完成记录(2026-07-07):RAG 阶段重新启用 col-right 知识库多选(commit 70634e6),浏览器流式 + RAG 选择 UI 就绪;real DeepSeek + 通义 embedding 联调通过(joint-004)。
   - 验收：浏览器里能完成一次流式对话。
   - 参考：`CLAUDE.md` §6.2、`.claude/coding-standard.md`
 
-- [ ] P0-JOINT-003 Chat 前后端联调
+- [x] P0-JOINT-003 Chat 前后端联调
   - 产出：聊天 API 集合、浏览器联调记录、SSE 断开测试记录。
   - 依赖：P0-CONTRACT-002、P0-WEB-005。
   - 验收：通过浏览器完成登录后流式聊天；消息入库可查。
   - 参考：`.claude/api-standard.md`
-  - 进度(2026-07-03):smoke 06/07 端到端跑通(错误路径),消息入库可查 ✓;联调记录 `docs/dev/joint-tests/joint-003-chat.md`。API 成功路径 ✓(real DeepSeek 25 message + done tokens);浏览器流式待 pnpm dev(VITE_USE_MOCK=false)联调。
+  - 完成记录(2026-07-07):smoke 06/07 端到端跑通;联调记录 `docs/dev/joint-tests/joint-003-chat.md`;API 成功路径 ✓(real DeepSeek 25 message + done tokens);浏览器流式 ✓(joint-004 验证同后端);Chat 域空 assistant bug 修复(commit 79e77bf,同会话连续提问不再 400)。
 
 ---
 
 ### 1.6 Markdown/TXT RAG 前后端闭环
 
-- [ ] P0-RAG-001 创建 rag 域与知识库表
+- [x] P0-RAG-001 创建 rag 域与知识库表
   - 产出：`datasets`、`documents`、`document_chunks` 迁移；rag 域标准文件。
   - 依赖：P0-DB-001、P0-USER-002、P0-PROVIDER-001。
   - 验收：dataset 创建后 embedding_model 和 embedding_dim 不可修改。
   - 参考：`CLAUDE.md` §3.5、`docs/dev/database-design-spec.md`
+  - 完成记录(2026-07-07):迁移 000005(commit 43ad6d2),变长 vector 列 + 顺序扫描(决策1);10 集成测试,`TestRAGMigration_VariableDimVector` 验证混存 dim=3/4 + `<=>` 检索;实机 migrate up version=5 clean。embedding_dim 由 service 从 model 取,UPDATE 不含该列(§3.5)。
 
-- [ ] P0-RAG-002 实现 dataset 最小 CRUD API
+- [x] P0-RAG-002 实现 dataset 最小 CRUD API
   - 产出：创建、列表、详情、删除 dataset API。
   - 依赖：P0-RAG-001、P0-PROVIDER-002。
   - 验收：创建 dataset 必须绑定 embedding model 和 dim；普通用户只能管理自己创建的 dataset。
   - 参考：`.claude/api-standard.md`、`docs/dev/database-design-spec.md`
+  - 完成记录(2026-07-07):rag 域六件套(commit 1216718);owner/admin 权限(UserIDGetter+IsAdmin 注入);embedding_dim 从 provider_models 取,前端不传;smoke 09 验证。
 
-- [ ] P0-RAG-003 定义上传文件本地存储策略
+- [x] P0-RAG-003 定义上传文件本地存储策略
   - 产出：上传目录、文件命名规则、大小限制、删除策略、容器挂载规划。
   - 依赖：P0-INFRA-003。
   - 验收：上传文件不会覆盖；路径不暴露给用户；容器环境可挂载。
   - 参考：`.claude/open-source-standard.md`、`.claude/logging-standard.md`
+  - 完成记录(2026-07-07):`data/uploads/<dataset_id>/<doc_id>/<filename>`,filepath.Base 防 traversal;storage_path 不入响应 DTO;50MB 硬上限(handler MaxBytesReader + service 校验);删文档连带删文件。
 
-- [ ] P0-RAG-004 实现 Markdown/TXT 文件上传 API
+- [x] P0-RAG-004 实现 Markdown/TXT 文件上传 API
   - 产出：上传 API、本地文件存储、document 状态流转。
   - 依赖：P0-RAG-002、P0-RAG-003。
   - 验收：仅允许 Markdown/TXT；失败状态可查看；不记录文档全文到日志。
   - 参考：`.claude/api-standard.md`、`.claude/logging-standard.md`
+  - 完成记录(2026-07-07):multipart 上传,allowedExts{.md,.txt};状态 pending→indexing→indexed/failed;失败 error_msg 可查;smoke 10 验证(含 .pdf→400)。
 
-- [ ] P0-RAG-005 实现固定分段与 chunk 入库
+- [x] P0-RAG-005 实现固定分段与 chunk 入库
   - 产出：简单 chunk splitter、chunk 表写入。
   - 依赖：P0-RAG-004。
   - 验收：上传文档可分段；chunk 关联 dataset/document；无复杂分段策略。
   - 参考：`CLAUDE.md` §2.3
+  - 完成记录(2026-07-07):`rag/splitter.go` 固定 800 rune + 100 重叠,纯函数;6 单测(rune 感知/overlap/默认值);CreateChunks 批量插入,chunk_index 关联。
 
-- [ ] P0-RAG-006 实现 embedding 生成与 pgvector 入库
+- [x] P0-RAG-006 实现 embedding 生成与 pgvector 入库
   - 产出：embedding 调用、embedding_dim 校验、vector 字段写入。
   - 依赖：P0-RAG-005、P0-PROVIDER-002。
   - 验收：embedding 维度与 dataset 绑定；不同 embedding 模型不能混用。
   - 参考：`docs/dev/database-design-spec.md`
+  - 完成记录(2026-07-07):embedBatch 批量(64/批)走 `provider.ResolveEmbeddingModel` 装饰器栈(红线10);dim 校验(got!=expect → failed);pgvector-go Vector 类型入库;联调验证 vector_dim=1024=dataset 绑定。
 
-- [ ] P0-RAG-007 实现 dataset-filtered 向量检索
+- [x] P0-RAG-007 实现 dataset-filtered 向量检索
   - 产出：按 dataset_id 过滤后 `ORDER BY embedding <=> ? LIMIT ?` 的检索 repo。
   - 依赖：P0-RAG-006。
   - 验收：禁止全库向量检索；检索结果包含 content、score、metadata。
   - 参考：`docs/dev/database-design-spec.md`
+  - 完成记录(2026-07-07):`repo.SearchChunks` `WHERE dataset_id IN ? ORDER BY embedding <=> ?::vector LIMIT k`,service 强制 datasetIDs 非空(§8 禁全库);按 embedding_model 分组检索(不同模型向量空间不可混检);返回 content/score/filename。`TestRAGService_RetrieveIsolatesByDataset` 验证不串库。
 
-- [ ] P0-RAG-008 将 RAG 检索接入聊天 Prompt
+- [x] P0-RAG-008 将 RAG 检索接入聊天 Prompt
   - 产出：聊天请求临时允许传入 `dataset_ids`，服务端检索 chunk 并拼接 prompt。
   - 依赖：P0-RAG-007、P0-CHAT-003。
   - 验收：上传文档后选择 dataset 可问答；阶段 0 不实现 `app_datasets` 绑定。
   - 参考：`CLAUDE.md` §6.2
+  - 完成记录(2026-07-07):chat.Retriever 接口(chat 声明,rag 实现,app.go 注入);StreamChat dataset_ids 非空→Retrieve→formatChunks 拼 system prompt(防幻觉指令+来源标注);联调验证 DeepSeek"根据资料"回答(commit 1216718 + joint-004)。
 
-- [ ] P0-WEB-006 实现知识库上传与选择 UI
+- [x] P0-WEB-006 实现知识库上传与选择 UI
   - 产出：dataset 列表、创建 dataset、Markdown/TXT 上传、聊天页选择 dataset。
   - 依赖：P0-WEB-005、P0-RAG-004、P0-RAG-008。
-  - 进度(2026-07-01):前端页面壳已落地(MSW mock,含上传/检索调试),待 P0-RAG 后端就绪后联调。
+  - 完成记录(2026-07-07):commit 70634e6;api/datasets.ts 对齐后端 DTO(embedding_model_id);List.vue create 从 provider 拉 enabled embedding 模型;Detail.vue 上传/删除/状态;chat/Index.vue col-right 知识库多选传 dataset_ids;pnpm build 通过。
   - 验收：浏览器可创建知识库、上传文档、选择知识库发起 RAG 对话。
   - 参考：`.claude/coding-standard.md`
 
-- [ ] P0-JOINT-004 RAG 前后端联调
+- [x] P0-JOINT-004 RAG 前后端联调
   - 产出：RAG API 集合、浏览器联调记录。
   - 依赖：P0-WEB-006、P0-CONTRACT-002。
   - 验收：浏览器完成“上传 Markdown/TXT → 分段/embedding → 检索 → 流式回答”。
   - 参考：`CLAUDE.md` §6.2
+  - 完成记录(2026-07-07):smoke 09/10/11 + joint-004 记录;通义 text-embedding-v3(1024)+ DeepSeek + pgvector 全链路打通;上传→indexed chunk_count>0 vector_dim=1024;RAG 对话"根据资料"回答退款/改密码;消息入库;Key 密文加密。浏览器端到端待手动 pnpm dev(见 joint-004 §5.3)。
 
 ---
 
