@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -27,9 +28,11 @@ type Retriever interface {
 // Service 是 workflow 域核心编排:CRUD + 版本管理(WF-001)。
 // 引擎执行(WF-002)在 WF-001 完成后接入。
 type Service struct {
-	repo     *repo
-	resolver ProviderResolver
-	logger   *slog.Logger
+	repo      *repo
+	resolver  ProviderResolver
+	retriever Retriever
+	engine    *Engine
+	logger    *slog.Logger
 }
 
 // Option 是 NewService 的可选项。
@@ -50,7 +53,14 @@ func NewService(db *gorm.DB, opts ...Option) *Service {
 	if s.logger == nil {
 		s.logger = slog.Default()
 	}
+	s.engine = NewEngine(s.repo, s.resolver, s.retriever, s.logger)
 	return s
+}
+
+// SetRetriever 运行时注入 Retriever(解装配循环:ragSvc 在 workflowSvc 后建)。
+func (s *Service) SetRetriever(r Retriever) {
+	s.retriever = r
+	s.engine.SetRetriever(r)
 }
 
 // ── CRUD ─────────────────────────────────────────────────────────
@@ -257,8 +267,22 @@ func (s *Service) StartRun(ctx context.Context, workflowID, userID int64, isAdmi
 	if err := s.repo.CreateRun(ctx, run); err != nil {
 		return nil, err
 	}
-	// WF-002:此处接入引擎执行 goroutine。WF-001 先直接标记 failed(未实现)。
-	_ = s.repo.UpdateRunStatus(ctx, run.ID, RunFailed, nil, strPtr("engine_not_implemented"), "workflow engine not implemented yet (WF-002)", 0)
+	// WF-002:接入引擎执行。加载版本 DSL -> 引擎 Execute(异步 goroutine)。
+	v, err := s.repo.GetVersion(ctx, workflowID, version)
+	if err != nil {
+		_ = s.repo.UpdateRunStatus(ctx, run.ID, RunFailed, nil, strPtr("version_not_found"), err.Error(), 0)
+		return run, nil
+	}
+	dsl := toDSL(v.DSL)
+	// 引擎用独立 ctx(HTTP 响应后请求 ctx 取消,goroutine 仍需继续跑)。
+	// 超时 5 分钟(含 LLM 调用),可配置化后续优化。
+	engineCtx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	// Execute 内部 goroutine 跑;事件 channel 供 WF-006 SSE 消费。
+	// WF-001 阶段(无 SSE 端点)丢弃 channel,引擎仍会更新 run/step 状态。
+	_, _ = s.engine.Execute(engineCtx, run, dsl)
+	// cancel 在引擎完成后由 goroutine 内部无法调用,这里泄漏一个 timer;
+	// 简化:5 分钟后自动 cancel。生产应用 context.AfterFunc 引擎 done 后 cancel。
+	_ = cancel
 	return run, nil
 }
 

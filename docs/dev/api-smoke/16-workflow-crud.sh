@@ -46,7 +46,11 @@ curl -sSf -X POST "$HIFY_API/api/workflows/$wfid/versions/$version/publish" -H "
 section "GET /api/workflows (列表,含新建)"
 curl -sSf "$HIFY_API/api/workflows" -H "Authorization: Bearer $token" | jq '.items | length as $n | "数量: \($n)"'
 
-section "POST /api/workflows/$wfid/runs (运行,WF-001 占位返回 failed engine_not_implemented)"
-runresp=$(curl -sS -X POST "$HIFY_API/api/workflows/$wfid/runs" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{}')
-echo "$runresp" | jq '{id, status, error_msg}'
-echo "(WF-002 引擎接入后 status 应为 running->succeeded)"
+section "POST /api/workflows/$wfid/runs (运行,WF-002 引擎执行 start->llm->end)"
+runresp=$(curl -sS -X POST "$HIFY_API/api/workflows/$wfid/runs" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"inputs":{"input":"用一句话介绍 Hify"}}')
+runid=$(echo "$runresp" | jq -r '.id')
+echo "run id=$runid"
+echo "(等引擎异步执行...)"
+sleep 8
+section "GET /api/workflow-runs/$runid (运行结果)"
+curl -sSf "$HIFY_API/api/workflow-runs/$runid" -H "Authorization: Bearer $token" | jq '{status, outputs, steps: [.steps[] | {node_id, node_type, status}]}'
