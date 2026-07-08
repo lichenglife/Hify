@@ -15,6 +15,7 @@ import (
 	"github.com/lichenglife/Hify/backend/internal/provider"
 	"github.com/lichenglife/Hify/backend/internal/rag"
 	"github.com/lichenglife/Hify/backend/internal/user"
+	"github.com/lichenglife/Hify/backend/internal/workflow"
 )
 
 // registerRoutes 是阶段 0 的路由聚合入口。
@@ -63,6 +64,18 @@ func registerRoutes(app *App) {
 					}),
 				)
 				rh.Register(authGroup)
+			}
+
+			// workflow 域:CRUD + 版本 + 运行,全 auth(owner/admin 权限在 service 校验)。
+			if app.workflowSvc != nil {
+				wh := workflow.NewHandler(app.workflowSvc,
+					workflow.WithUserIDGetter(user.CurrentUserID),
+					workflow.WithIsAdmin(func(c *gin.Context) bool {
+						role, ok := user.CurrentUserRole(c)
+						return ok && role == user.RoleAdmin
+					}),
+				)
+				wh.Register(authGroup)
 			}
 		}
 	}

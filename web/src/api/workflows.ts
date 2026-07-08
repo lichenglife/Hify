@@ -51,6 +51,11 @@ export async function updateWorkflow(id: number, patch: Partial<CreateWorkflowRe
   const resp = await client.patch<WorkflowDetail>(`/workflows/${id}`, patch)
   return resp.data
 }
+// 保存新版本 DSL(MVP-WF-001)
+export async function saveVersion(id: number, req: { dsl: WorkflowDSL }): Promise<WorkflowVersion> {
+  const resp = await client.post<WorkflowVersion>(`/workflows/${id}/versions`, req)
+  return resp.data
+}
 export async function deleteWorkflow(id: number): Promise<void> {
   await client.delete(`/workflows/${id}`)
 }

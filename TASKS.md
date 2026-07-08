@@ -456,10 +456,11 @@ MVP 阶段继续坚持：**每个业务能力同时包含后端 API、前端页�
 
 ### 2.4 Workflow 优先风险闭环
 
-- [ ] MVP-WF-001 创建 workflow 域与 workflow 表
+- [x] MVP-WF-001 创建 workflow 域与 workflow 表
   - 产出：workflows、workflow_runs、workflow_run_steps 表与基础 CRUD。
   - 依赖：MVP-APP-001。
   - 验收：workflow DSL 存 JSONB；运行日志表按大表规则设计。
+  - 完成记录(2026-07-08):迁移 000007 四张表(workflows/workflow_versions/workflow_runs/workflow_run_steps,版本化 + 大表日志 + uuid run id);workflow 域六件套 + CRUD(create/get/list/update/delete + 版本 save/publish/list/get);DSL JSONB 存取 + validateDSL(有 start 节点 + 边引用合法);开放建 workflow app(chat CreateApp 允许 chat+workflow);前端 List.vue 新建对话框 + Canvas.vue JSON 编辑器降级(红线7预案,存版本/发布/模板);smoke 16-workflow-crud.sh 全通。WF-002 引擎待接入(StartRun 占位返回 failed engine_not_implemented)。设计 docs/dev/workflow-module-design.md。
 
 - [ ] MVP-WF-002 实现 Workflow 执行引擎最小 DAG
   - 产出：开始、结束、节点调度、变量上下文。

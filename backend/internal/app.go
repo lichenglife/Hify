@@ -16,6 +16,7 @@ import (
 	"github.com/lichenglife/Hify/backend/internal/provider"
 	"github.com/lichenglife/Hify/backend/internal/rag"
 	"github.com/lichenglife/Hify/backend/internal/user"
+	"github.com/lichenglife/Hify/backend/internal/workflow"
 )
 
 // Deps 是组装根 App 所需的外部依赖集合。
@@ -34,6 +35,7 @@ type App struct {
 	providerSvc *provider.Service
 	chatSvc     *chat.Service
 	ragSvc      *rag.Service
+	workflowSvc *workflow.Service
 }
 
 // NewApp 构造一个最小可启动的 App 实例。
@@ -92,6 +94,12 @@ func NewApp(deps Deps) *App {
 			chat.WithRetriever(app.ragSvc),
 		)
 		app.providerSvc.SetReferenceChecker(compositeRefChecker{chat: app.chatSvc, rag: app.ragSvc})
+
+		// workflow 域:依赖 provider(经接口)+ DB。WF-001 CRUD + 版本;WF-002 引擎待接入。
+		app.workflowSvc = workflow.NewService(deps.DB,
+			workflow.WithLogger(deps.Logger),
+			workflow.WithResolver(app.providerSvc),
+		)
 	}
 
 	registerRoutes(app)

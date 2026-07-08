@@ -63,10 +63,10 @@ func NewService(db *gorm.DB, resolver ProviderModelResolver, opts ...Option) *Se
 
 // ── apps + 会话管理 ──────────────────────────────────────────────
 
-// CreateApp 阶段0 admin 建 chat app。type 强制 chat、provider_model_id 必填。
-// (MVP-APP-001 决策2:仅允许 chat;agent/workflow 引擎就绪再开放)
+// CreateApp 建 app。MVP-APP-001 决策2:允许 chat + workflow(agent 引擎未就绪)。
+// workflow app 关联 workflows 表(MVP-WF-001),建 app 后在 workflow 页建工作流。
 func (s *Service) CreateApp(ctx context.Context, ownerID int64, req CreateAppReq) (*App, error) {
-	if req.Type != AppTypeChat {
+	if req.Type != AppTypeChat && req.Type != AppTypeWorkflow {
 		return nil, ErrInvalidAppType
 	}
 	if req.ProviderModelID == nil || *req.ProviderModelID <= 0 {
