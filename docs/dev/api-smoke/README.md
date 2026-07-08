@@ -37,6 +37,7 @@ bash docs/dev/api-smoke/run-all.sh --skip-setup
 | 12 | `12-apps-crud.sh` | 应用 CRUD(chat only/详情/PATCH/删除) | — |
 | 13 | `13-app-preview.sh` | Prompt 调试(单轮 SSE,不入库) | — |
 | 14 | `14-app-datasets.sh` | 应用绑定知识库 + 聊天默认检索 | — |
+| 15 | `15-retrieval-test.sh` | 知识库检索调试(命中 chunk/score) | - |
 
 **跳过 `08-llm-chat.sh`**:含真实 DeepSeek key,已 gitignore,其验证场景由 04+06+07+11 真实流程覆盖。
 **后续接口**按 `NN-domain-action.sh` 追加。

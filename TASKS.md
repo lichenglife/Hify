@@ -448,10 +448,11 @@ MVP 阶段继续坚持：**每个业务能力同时包含后端 API、前端页�
   - 依赖：MVP-RAG-002。
   - 验收：上传大文档不阻塞在线聊天；任务可重试。
 
-- [ ] MVP-RAG-004 知识库检索调试页
+- [x] MVP-RAG-004 知识库检索调试页
   - 产出：输入 query 查看命中 chunk、score、来源文档。
   - 依赖：P0-RAG-007、P0-WEB-006。
   - 验收：管理员和创建者可调试检索效果。
+  - 完成记录(2026-07-07):POST /datasets/:id/retrieval-test(owner/admin 权限,决策1);RetrievalHitResp 单独 DTO(决策2);固定 k=5(决策3);前端 Detail.vue 加检索调试区(query 输入 + 命中列表:序号/文件名/距离/content)。smoke 15-retrieval-test.sh 验证:query=退款 命中 1 chunk(距离 0.2577)+ content + filename。
 
 ### 2.4 Workflow 优先风险闭环
 

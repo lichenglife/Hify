@@ -66,3 +66,11 @@ export async function uploadDocument(id: number, file: File): Promise<Document> 
 export async function deleteDocument(id: number, docId: number): Promise<void> {
   await client.delete(`/datasets/${id}/documents/${docId}`)
 }
+// 检索调试(MVP-RAG-004)
+export interface RetrievalHit {
+  document_id: number; dataset_id: number; content: string; score: number; filename: string
+}
+export async function retrievalTest(id: number, query: string): Promise<RetrievalHit[]> {
+  const resp = await client.post<{ hits: RetrievalHit[] }>(`/datasets/${id}/retrieval-test`, { query })
+  return resp.data.hits ?? []
+}

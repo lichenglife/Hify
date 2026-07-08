@@ -57,6 +57,7 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 	rg.GET("/datasets/:id/documents", h.listDocuments)
 	rg.POST("/datasets/:id/documents", h.uploadDocument)
 	rg.DELETE("/datasets/:id/documents/:doc_id", h.deleteDocument)
+	rg.POST("/datasets/:id/retrieval-test", h.retrievalTest)
 }
 
 // ── datasets ─────────────────────────────────────────────────────
@@ -244,6 +245,40 @@ func (h *Handler) deleteDocument(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// retrievalTest 检索调试(MVP-RAG-004):owner/admin 输入 query 看命中 chunk。
+func (h *Handler) retrievalTest(c *gin.Context) {
+	datasetID, ok := parseID(c, "id")
+	if !ok {
+		return
+	}
+	var req RetrievalTestReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.WriteError(c, http.StatusBadRequest, "validation_failed", err.Error())
+		return
+	}
+	uid, ok := h.currentUserID(c)
+	if !ok {
+		httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+	chunks, err := h.svc.RetrievalTest(c.Request.Context(), datasetID, req.Query, uid, h.isAdminSafe(c))
+	if err != nil {
+		writeErr(c, err)
+		return
+	}
+	hits := make([]RetrievalHitResp, len(chunks))
+	for i, ch := range chunks {
+		hits[i] = RetrievalHitResp{
+			DocumentID: ch.DocumentID,
+			DatasetID:  ch.DatasetID,
+			Content:    ch.Content,
+			Score:      ch.Score,
+			Filename:   ch.Filename,
+		}
+	}
+	c.JSON(http.StatusOK, RetrievalTestResp{Hits: hits})
 }
 
 // ── 辅助 ─────────────────────────────────────────────────────────

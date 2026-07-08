@@ -95,3 +95,24 @@ func toDocumentResp(d *Document) DocumentResp {
 		CreatedAt:  d.CreatedAt,
 	}
 }
+
+// ── 检索调试(MVP-RAG-004)────────────────────────────────────────
+
+// RetrievalTestReq 检索调试请求。
+type RetrievalTestReq struct {
+	Query string `json:"query" binding:"required,min=1"`
+}
+
+// RetrievalHitResp 检索命中响应(决策2:单独 DTO,与内部 Chunk 分离)。
+type RetrievalHitResp struct {
+	DocumentID int64   `json:"document_id"`
+	DatasetID  int64   `json:"dataset_id"`
+	Content    string  `json:"content"`
+	Score      float64 `json:"score"`
+	Filename   string  `json:"filename"`
+}
+
+// RetrievalTestResp 检索调试响应。
+type RetrievalTestResp struct {
+	Hits []RetrievalHitResp `json:"hits"`
+}

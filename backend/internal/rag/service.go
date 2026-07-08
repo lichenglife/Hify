@@ -368,6 +368,19 @@ func (s *Service) DeleteDocument(ctx context.Context, datasetID, docID, userID i
 // 合并后按 score 升序(余弦距离越小越相似)取前 k。
 //
 // 边界(architecture §10.1):chat 声明 Retriever 接口返回 []rag.Chunk,rag 实现,app.go 注入。
+// RetrievalTest 检索调试(MVP-RAG-004):单 dataset,owner/admin 权限,返回 top-5 命中。
+// 复用 Retrieve 逻辑(按 dataset embedding model 分组检索)。
+func (s *Service) RetrievalTest(ctx context.Context, datasetID int64, query string, userID int64, isAdmin bool) ([]Chunk, error) {
+	d, err := s.repo.GetDatasetByID(ctx, datasetID)
+	if err != nil {
+		return nil, err
+	}
+	if !isAdmin && d.OwnerID != userID {
+		return nil, ErrForbidden
+	}
+	return s.Retrieve(ctx, []int64{datasetID}, query, 5)
+}
+
 func (s *Service) Retrieve(ctx context.Context, datasetIDs []int64, query string, k int) ([]Chunk, error) {
 	if len(datasetIDs) == 0 {
 		return nil, nil
