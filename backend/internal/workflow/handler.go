@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -56,6 +57,7 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 	rg.POST("/workflows/:id/versions", h.saveVersion)
 	rg.POST("/workflows/:id/versions/:version/publish", h.publishVersion)
 	rg.POST("/workflows/:id/runs", h.runWorkflow)
+	rg.POST("/workflows/:id/runs/stream", h.runWorkflowStream)
 	rg.GET("/workflow-runs/:run_id", h.getRun)
 	rg.GET("/workflow-runs/:run_id/steps", h.listSteps)
 }
@@ -262,6 +264,46 @@ func (h *Handler) runWorkflow(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, toRunResp(run))
+}
+
+// runWorkflowStream 流式运行(WF-006):SSE 推 step_start/step_end/step_error/done/error。
+func (h *Handler) runWorkflowStream(c *gin.Context) {
+	id, ok := parseID(c, "id")
+	if !ok {
+		return
+	}
+	var req RunReq
+	_ = c.ShouldBindJSON(&req)
+	uid, ok := h.currentUserID(c)
+	if !ok {
+		httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+	run, events, err := h.svc.StartRunStream(c.Request.Context(), id, uid, h.isAdminSafe(c), req)
+	if err != nil {
+		writeErr(c, err)
+		return
+	}
+	c.Header("Content-Type", "text/event-stream")
+	c.Header("Cache-Control", "no-cache")
+	c.Header("Connection", "keep-alive")
+	c.Header("X-Accel-Buffering", "no")
+	// 推 run_id 起始事件(前端据此关联 run)。
+	c.SSEvent("run_start", gin.H{"run_id": run.ID, "workflow_id": id})
+	c.Writer.Flush()
+	c.Stream(func(w io.Writer) bool {
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				return false
+			}
+			c.SSEvent(ev.Type, ev)
+			c.Writer.Flush()
+			return ev.Type != "done" && ev.Type != "error"
+		case <-c.Request.Context().Done():
+			return false // 客户端断开,引擎 ctx 取消,停止推送
+		}
+	})
 }
 
 func (h *Handler) getRun(c *gin.Context) {

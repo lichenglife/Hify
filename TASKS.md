@@ -483,10 +483,11 @@ MVP 阶段继续坚持：**每个业务能力同时包含后端 API、前端页�
   - 依赖：MVP-WF-004。
   - 验收：默认延后；若进入 MVP，必须 admin-only 且通过安全自审。
 
-- [ ] MVP-WF-006 Workflow SSE 执行日志
+- [x] MVP-WF-006 Workflow SSE 执行日志
   - 产出：运行状态、节点开始/结束/失败事件流。
   - 依赖：MVP-WF-004。
   - 验收：前端可实时展示执行过程；断开后服务端停止无用推送。
+  - 完成记录(2026-07-08):POST /workflows/:id/runs/stream SSE;StartRunStream 返回 StepEvent channel(用请求 ctx,客户端断开引擎停止);事件流 run_start/step_start/step_end/step_error/done/error。smoke:完整事件流(run_start->start step->llm1 step 含 DeepSeek 内容+tokens->end step->done succeeded)✓;客户端断开 ctx.Done() 停止推送 ✓。
 
 ### 2.5 MCP 与 Agent Function Calling
 

@@ -286,6 +286,53 @@ func (s *Service) StartRun(ctx context.Context, workflowID, userID int64, isAdmi
 	return run, nil
 }
 
+// StartRunStream 运行工作流并返回事件 channel(WF-006 SSE 用)。
+// 与 StartRun 区别:返回 StepEvent channel 供 handler 流式推送;ctx 用请求 ctx
+// (SSE 连接期间有效,客户端断开则停止)。
+func (s *Service) StartRunStream(ctx context.Context, workflowID, userID int64, isAdmin bool, req RunReq) (*WorkflowRun, <-chan StepEvent, error) {
+	w, err := s.repo.GetWorkflowByID(ctx, workflowID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !isAdmin && w.OwnerID != userID {
+		return nil, nil, ErrForbidden
+	}
+	version := int64(0)
+	if req.Version != nil {
+		version = *req.Version
+	} else if w.ActiveVersion != nil {
+		version = *w.ActiveVersion
+	} else {
+		return nil, nil, ErrNoActiveVersion
+	}
+	inputs := req.Inputs
+	if inputs == nil {
+		inputs = map[string]any{}
+	}
+	run := &WorkflowRun{
+		ID:         uuid.New().String(),
+		WorkflowID: workflowID,
+		Version:    version,
+		Status:     RunRunning,
+		Inputs:     inputs,
+	}
+	if err := s.repo.CreateRun(ctx, run); err != nil {
+		return nil, nil, err
+	}
+	v, err := s.repo.GetVersion(ctx, workflowID, version)
+	if err != nil {
+		_ = s.repo.UpdateRunStatus(ctx, run.ID, RunFailed, nil, strPtr("version_not_found"), err.Error(), 0)
+		return run, nil, err
+	}
+	dsl := toDSL(v.DSL)
+	// 引擎用请求 ctx(SSE 连接期间有效,客户端断开则引擎停止,不浪费 LLM 调用)。
+	ch, err := s.engine.Execute(ctx, run, dsl)
+	if err != nil {
+		return run, nil, err
+	}
+	return run, ch, nil
+}
+
 func (s *Service) GetRun(ctx context.Context, runID string) (*WorkflowRun, error) {
 	return s.repo.GetRun(ctx, runID)
 }
