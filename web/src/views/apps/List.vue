@@ -107,7 +107,7 @@ async function onCreate() {
   if (!form.provider_model_id) return
   saving.value = true
   try {
-    const a = await createApp({ name: form.name, type: 'chat', description: form.description, provider_model_id: form.provider_model_id })
+    const a = await createApp({ name: form.name, type: form.type, description: form.description, provider_model_id: form.provider_model_id })
     ElMessage.success('已创建'); dialogVisible.value = false; router.push(`/apps/${a.id}`)
   } catch (e) { ElMessage.error(e instanceof ApiError ? e.message : '创建失败') } finally { saving.value = false }
 }
