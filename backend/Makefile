@@ -4,7 +4,7 @@
 # 详细约束见 .claude/directory-standard.md 与 .claude/code-organization.md。
 # 数据库迁移使用 golang-migrate，连接串来自环境变量 DATABASE_URL。
 
-.PHONY: tidy build test test-integration run lint migrate-up migrate-down migrate-status
+.PHONY: tidy build test test-integration run lint migrate-up migrate-down migrate-status run-mcp-sql-server run-mcp-sql-client run-mcp-order run-mcp-ticket run-mcp-mocks
 
 # 安装 / 更新依赖
 tidy:
@@ -51,3 +51,33 @@ migrate-down:
 # 查看当前迁移版本（组件：version / dirty state）
 migrate-status:
 	go run ./cmd/migrate status
+
+# ── SQL MCP server / client（只读查询 Hify 数据库）─────────────────
+# server 连 $DATABASE_URL 暴露 list_tables / describe_table / read_table / query(SSE :9003)。
+# 需先 export DATABASE_URL=postgres://hify:hify@<host>:5432/hify?sslmode=disable
+run-mcp-sql-server:
+	go run ./cmd/mcp-servers/sql
+
+# client 连 server，list_tables -> 逐表 read_table，全量导出 JSON 到 stdout。
+# 选项：--server-url / --limit / --table / --list-tools / --out / --timeout
+run-mcp-sql-client:
+	go run ./cmd/mcp-clients/sql
+
+# ── Mock MCP server（智能客服 demo：订单 / 工单）──────────────────
+# order server（:9001）：query_order 查订单 / refund_order 退款
+# ticket server（:9002）：create_ticket 建工单 / query_ticket 查工单
+# 用 mcp-go server 端 + SSE 传输，内存 mock 数据，供 Hify mcp 域联调。
+# 用法：make run-mcp-order / make run-mcp-ticket / make run-mcp-mocks（一键起两个）
+run-mcp-order:
+	go run ./cmd/mcp-servers/order
+
+run-mcp-ticket:
+	go run ./cmd/mcp-servers/ticket
+
+# 一键启动两个 mock server（后台，日志到 /tmp）。停止：pkill -f mcp-servers
+run-mcp-mocks:
+	@echo "启动 order(:9001) + ticket(:9002) mock MCP server..."
+	@go run ./cmd/mcp-servers/order > /tmp/mcp-order.log 2>&1 &
+	@go run ./cmd/mcp-servers/ticket > /tmp/mcp-ticket.log 2>&1 &
+	@sleep 2
+	@grep -h "listening" /tmp/mcp-order.log /tmp/mcp-ticket.log || echo "（查看 /tmp/mcp-*.log 排查）"
