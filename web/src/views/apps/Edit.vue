@@ -72,7 +72,7 @@ import { ElMessage } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import { getApp, updateApp, getAgentConfig, putAgentConfig, previewStream, getAppDatasets, setAppDatasets, type App, type AgentConfig } from '@/api/apps'
 import { listProviders, getProvider } from '@/api/providers'
-import { listMcpTools, type McpTool } from '@/api/mcpTools'
+import { type McpTool } from '@/api/mcpTools'
 import { listDatasets, type Dataset } from '@/api/datasets'
 import { ApiError } from '@/api/errors'
 
@@ -114,15 +114,12 @@ async function load() {
     systemPrompt.value = a.system_prompt
     // LLM 模型加载独立(基础信息必需),不被其他可选数据失败阻断。
     await loadLLMModels()
-    // 可选数据:tools/datasets/boundDatasets 容错(MCP 域未实现时 listMcpTools 404,
-    // 不应阻断页面加载)。
+    // 可选数据:datasets/boundDatasets 容错。tools(agent 绑定 MCP 工具)属 MVP-AGENT-001,
+    // 暂留空,不阻断页面加载。
     try {
-      const [tools, ds] = await Promise.all([listMcpTools(), listDatasets()])
-      toolOptions.value = tools.items; datasetOptions.value = ds.items
-    } catch (e) {
-      // MCP 未实现等,降级为空;datasets 仍尝试单独加载供知识库绑定 tab
-      try { datasetOptions.value = (await listDatasets()).items } catch { /* ignore */ }
-    }
+      const ds = await listDatasets()
+      datasetOptions.value = ds.items
+    } catch (e) { /* datasets 降级为空 */ }
     try { boundDatasets.value = await getAppDatasets(id.value) } catch { /* app_datasets 未绑,空 */ }
     if (a.type === 'agent') {
       try { const cfg = await getAgentConfig(id.value); Object.assign(agentForm, cfg); boundDatasets.value = cfg.dataset_ids }
