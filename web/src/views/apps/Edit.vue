@@ -109,12 +109,21 @@ async function loadLLMModels() {
 async function load() {
   loading.value = true
   try {
-    const [a, tools, ds] = await Promise.all([getApp(id.value), listMcpTools(), listDatasets()])
+    const a = await getApp(id.value)
     app.value = a; Object.assign(form, { name: a.name, description: a.description, provider_model_id: a.provider_model_id })
     systemPrompt.value = a.system_prompt
-    toolOptions.value = tools.items; datasetOptions.value = ds.items
-    boundDatasets.value = await getAppDatasets(id.value)
+    // LLM 模型加载独立(基础信息必需),不被其他可选数据失败阻断。
     await loadLLMModels()
+    // 可选数据:tools/datasets/boundDatasets 容错(MCP 域未实现时 listMcpTools 404,
+    // 不应阻断页面加载)。
+    try {
+      const [tools, ds] = await Promise.all([listMcpTools(), listDatasets()])
+      toolOptions.value = tools.items; datasetOptions.value = ds.items
+    } catch (e) {
+      // MCP 未实现等,降级为空;datasets 仍尝试单独加载供知识库绑定 tab
+      try { datasetOptions.value = (await listDatasets()).items } catch { /* ignore */ }
+    }
+    try { boundDatasets.value = await getAppDatasets(id.value) } catch { /* app_datasets 未绑,空 */ }
     if (a.type === 'agent') {
       try { const cfg = await getAgentConfig(id.value); Object.assign(agentForm, cfg); boundDatasets.value = cfg.dataset_ids }
       catch { /* agent-config 未实现(MVP-AGENT-001),agent app 暂不可配置 */ }
