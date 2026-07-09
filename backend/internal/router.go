@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/lichenglife/Hify/backend/internal/chat"
+	"github.com/lichenglife/Hify/backend/internal/mcp"
 	"github.com/lichenglife/Hify/backend/internal/platform/httpx"
 	"github.com/lichenglife/Hify/backend/internal/provider"
 	"github.com/lichenglife/Hify/backend/internal/rag"
@@ -37,6 +38,13 @@ func registerRoutes(app *App) {
 			provider.NewHandler(
 				app.providerSvc,
 				provider.WithUserIDGetter(user.CurrentUserID),
+			).Register(admin)
+		}
+
+		// mcp 域:server 配置 + 工具发现 admin-only(§2.4 角色权限:工具配置 admin)。
+		if app.mcpSvc != nil {
+			mcp.NewHandler(app.mcpSvc,
+				mcp.WithUserIDGetter(user.CurrentUserID),
 			).Register(admin)
 		}
 

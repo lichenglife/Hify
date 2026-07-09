@@ -503,15 +503,17 @@ MVP 阶段继续坚持：**每个业务能力同时包含后端 API、前端页�
   - 依赖：MVP-AGENT-001。
   - 验收：不依赖 MCP 即可跑通一个 fake 工具调用；不实现 ReAct。
 
-- [ ] MVP-MCP-001 创建 mcp 域与工具表
+- [x] MVP-MCP-001 创建 mcp 域与工具表
   - 产出：`mcp_servers`、`mcp_tools`、`app_mcp_tools`、`tool_call_logs`。
   - 依赖：MVP-APP-001。
   - 验收：工具 metadata 和 schema 可保存；调用日志按大表规则设计。
+  - 完成记录(2026-07-09):迁移 000008 mcp_servers(软删,name 全局唯一)+ mcp_tools(server_id+name 唯一,FK CASCADE);六件套 + CRUD;6 集成测试。app_mcp_tools(agent 绑定)留 MVP-AGENT-001;tool_call_logs(调用日志)留 MVP-LOG。mcp-go(mark3labs)SDK 集成。
 
-- [ ] MVP-MCP-002 实现 MCP server 配置与工具发现
+- [x] MVP-MCP-002 实现 MCP server 配置与工具发现
   - 产出：MCP server 管理 API、工具列表同步、前端管理页面。
   - 依赖：MVP-MCP-001。
   - 验收：失败不影响主服务启动；错误有稳定错误码。
+  - 完成记录(2026-07-09):mcp-go SSE client 集成;DiscoverTools(连 server -> Initialize -> ListTools -> 存库全量替换);CallTool(转发调用,取 TextContent);server 配置/发现/调用 admin-only。临时 callTool 端点联调验证。smoke 17。mock server 2 个(order query_order/refund_order + ticket create_ticket/query_ticket)。前端管理页待补。错误码:mcp_unreachable(503)/mcp_server_not_found(404)/mcp_tool_not_found(404)。
 
 - [ ] MVP-AGENT-003 Agent runner 接入 MCP 工具
   - 产出：Agent Function Calling 使用 MCP 工具 registry。

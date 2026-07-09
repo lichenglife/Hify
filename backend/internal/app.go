@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/lichenglife/Hify/backend/internal/chat"
+	"github.com/lichenglife/Hify/backend/internal/mcp"
 	"github.com/lichenglife/Hify/backend/internal/platform/config"
 	"github.com/lichenglife/Hify/backend/internal/platform/crypto"
 	"github.com/lichenglife/Hify/backend/internal/platform/middleware"
@@ -36,6 +37,7 @@ type App struct {
 	chatSvc     *chat.Service
 	ragSvc      *rag.Service
 	workflowSvc *workflow.Service
+	mcpSvc      *mcp.Service
 }
 
 // NewApp 构造一个最小可启动的 App 实例。
@@ -100,6 +102,9 @@ func NewApp(deps Deps) *App {
 			workflow.WithLogger(deps.Logger),
 			workflow.WithResolver(app.providerSvc),
 		)
+
+		// mcp 域:依赖 DB。MCP-001/002 server CRUD + 工具发现 + 调用(mcp-go client)。
+		app.mcpSvc = mcp.NewService(deps.DB, mcp.WithLogger(deps.Logger))
 	}
 
 	registerRoutes(app)
