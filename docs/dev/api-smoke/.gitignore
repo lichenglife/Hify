@@ -8,4 +8,5 @@
 .tongyi_model_id
 .rag_dataset_id
 .rag_doc_id
+.wf_id
 08-llm-chat.sh
