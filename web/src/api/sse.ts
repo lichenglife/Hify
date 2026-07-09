@@ -50,3 +50,40 @@ export function streamPost(
   })
   return ctrl
 }
+
+// RawHandlers 透传所有事件(event 名 + data)给 handler,供自定义事件流(如 workflow run)。
+export interface RawHandlers {
+  onEvent?: (event: string, data: Record<string, unknown>) => void
+  onError?: (err: Error) => void
+}
+
+/**
+ * streamPostRaw:透传所有 SSE 事件(event + data),不自定义分发。
+ * 供事件名非标准(如 workflow 的 run_start/step_start/step_end)的场景。
+ */
+export function streamPostRaw(path: string, body: unknown, handlers: RawHandlers): AbortController {
+  const ctrl = new AbortController()
+  const auth = useAuthStore()
+  void fetchEventSource(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(auth.token ? { Authorization: `Bearer ${auth.token}` } : {}),
+    },
+    body: JSON.stringify(body),
+    signal: ctrl.signal,
+    openWhenHidden: true,
+    onmessage(ev) {
+      let data: Record<string, unknown> = {}
+      if (ev.data) {
+        try { data = JSON.parse(ev.data) } catch { data = { raw: ev.data } }
+      }
+      handlers.onEvent?.(ev.event || 'message', data)
+    },
+    onerror(err) {
+      handlers.onError?.(err instanceof Error ? err : new Error('stream error'))
+      throw err
+    },
+  })
+  return ctrl
+}
