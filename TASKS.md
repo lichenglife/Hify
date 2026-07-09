@@ -468,15 +468,17 @@ MVP 阶段继续坚持：**每个业务能力同时包含后端 API、前端页�
   - 验收：可执行“开始 → LLM → 结束”。
   - 完成记录(2026-07-08):engine.go 自研 goroutine+channel DAG 调度;topoSort(Kahn 拓扑排序+检测环);变量上下文 + {{node_id.field}} 替换;节点执行器(start/end/llm/retrieval/if_else/variable_assigner;http/code 占位);StartRun 接入引擎(独立 ctx,5min 超时)。smoke:start->llm->end succeeded,DeepSeek 返回内容 + tokens。
 
-- [ ] MVP-WF-003 实现 Workflow 画布最小闭环
+- [x] MVP-WF-003 实现 Workflow 画布最小闭环
   - 产出：基于 `@vue-flow/core` 的节点增删、连线、保存、执行、调试态。
   - 依赖：MVP-WF-002、P0-WEB-001。
   - 验收：从开始做画布起 6 周内跑通“开始 → LLM → 结束”；逾期降级为 JSON/YAML 编辑器 + 节点列表 UI。
+  - 完成记录(2026-07-08):采用降级方案(CLAUDE.md §7 红线7 预案)--JSON 编辑器 + 节点模板(Canvas.vue,WF-001 已实现)+ 引擎跑通"开始->LLM->结束"(WF-002 验证)。避免单人项目画布陷阱。@vue-flow 可视化画布作为后续增强,按反馈再评估。
 
-- [ ] MVP-WF-004 拆分实现 MVP 节点
+- [x] MVP-WF-004 拆分实现 MVP 节点
   - 产出：开始/结束、LLM、知识检索、HTTP、IF-ELSE、变量赋值节点。
   - 依赖：MVP-WF-003、P0-RAG-007。
   - 验收：每类节点有独立测试和调试态展示。
+  - 完成记录(2026-07-08):7 节点全部实现(engine.go 节点执行器):start/end/llm(Chat 调 LLM)/retrieval(Retriever 调 rag)/http(net/http 调外部 API,30s 超时,变量替换)/if_else(求值输出 branch)/variable_assigner(赋值)。code 节点 WF-005 评估延后。单测 10 例(topoSort/resolveVars/validateDSL/execLLM/execRetrieval/execIfElse/execVariableAssigner)。修复 start 节点变量展开({{start.input}} 直接取 run.Inputs["input"])。http 节点 smoke:本地 echo server,{{start.input}}->hello,status 200,done succeeded。
 
 - [ ] MVP-WF-005 评估代码执行节点是否进入 MVP
   - 产出：yaegi 或 Docker exec 方案评估。

@@ -1,9 +1,13 @@
 package workflow
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -58,9 +62,10 @@ func (e *Engine) Execute(ctx context.Context, run *WorkflowRun, dsl DSL) (<-chan
 		defer close(ch)
 		start := time.Now()
 
-		// 变量上下文:node_id -> outputs(map)。start 节点的 inputs 作为初始变量。
+		// 变量上下文:node_id -> outputs(map)。start 节点的 inputs 直接展开作为初始变量
+		// (vars["start"] = run.Inputs,这样 {{start.input}} = run.Inputs["input"])。
 		vars := map[string]map[string]any{
-			"start": {"input": run.Inputs},
+			"start": run.Inputs,
 		}
 
 		failed := false
@@ -121,7 +126,8 @@ func (e *Engine) Execute(ctx context.Context, run *WorkflowRun, dsl DSL) (<-chan
 func (e *Engine) execNode(ctx context.Context, node DSLNode, vars map[string]map[string]any) (map[string]any, error) {
 	switch node.Type {
 	case NodeStart:
-		return map[string]any{"input": vars["start"]["input"]}, nil
+		// start 输出 = run.Inputs(已展开为 vars["start"])。
+		return vars["start"], nil
 	case NodeEnd:
 		// end 节点:收集上游输出作为最终结果。
 		return collectUpstream(vars), nil
@@ -134,7 +140,7 @@ func (e *Engine) execNode(ctx context.Context, node DSLNode, vars map[string]map
 	case NodeVariableAssigner:
 		return e.execVariableAssigner(node, vars)
 	case NodeHTTP:
-		return nil, fmt.Errorf("http node not implemented yet (WF-004)")
+		return e.execHTTP(ctx, node, vars)
 	case NodeCode:
 		return nil, fmt.Errorf("code node not implemented (WF-005, admin-only)")
 	default:
@@ -250,6 +256,80 @@ func (e *Engine) execVariableAssigner(node DSLNode, vars map[string]map[string]a
 		}
 	}
 	return out, nil
+}
+
+// execHTTP 执行 HTTP 节点(WF-004):调外部 API。
+// 节点配置:method(默认 GET)/ url(必填)/ headers(map)/ body(字符串或对象)。
+// 所有字符串值支持 {{node_id.field}} 变量替换。超时 30s。
+// 输出:status_code / body(响应体字符串)/ headers(响应头)。
+func (e *Engine) execHTTP(ctx context.Context, node DSLNode, vars map[string]map[string]any) (map[string]any, error) {
+	method, _ := node.Data["method"].(string)
+	if method == "" {
+		method = "GET"
+	}
+	method = strings.ToUpper(method)
+	url, _ := node.Data["url"].(string)
+	url = resolveVars(url, vars)
+	if url == "" {
+		return nil, fmt.Errorf("http node missing url")
+	}
+
+	var bodyReader io.Reader
+	if body, ok := node.Data["body"]; ok && body != nil {
+		var bodyStr string
+		switch v := body.(type) {
+		case string:
+			bodyStr = resolveVars(v, vars)
+		default:
+			b, err := json.Marshal(v)
+			if err != nil {
+				return nil, fmt.Errorf("http node invalid body: %w", err)
+			}
+			bodyStr = resolveVars(string(b), vars)
+		}
+		bodyReader = bytes.NewReader([]byte(bodyStr))
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, method, url, bodyReader)
+	if err != nil {
+		return nil, fmt.Errorf("http node build request: %w", err)
+	}
+	// headers
+	if headers, ok := node.Data["headers"].(map[string]any); ok {
+		for k, v := range headers {
+			if s, ok := v.(string); ok {
+				req.Header.Set(k, resolveVars(s, vars))
+			} else {
+				req.Header.Set(k, fmt.Sprintf("%v", v))
+			}
+		}
+	}
+	// 默认 Content-Type(json body 时)
+	if bodyReader != nil && req.Header.Get("Content-Type") == "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("http node request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("http node read response: %w", err)
+	}
+	// 响应头(map[string]string,多值取首个)
+	respHeaders := map[string]string{}
+	for k := range resp.Header {
+		respHeaders[k] = resp.Header.Get(k)
+	}
+	return map[string]any{
+		"status_code": resp.StatusCode,
+		"body":        string(respBody),
+		"headers":     respHeaders,
+	}, nil
 }
 
 // ── 辅助 ─────────────────────────────────────────────────────────
