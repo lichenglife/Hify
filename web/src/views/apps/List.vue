@@ -29,10 +29,15 @@
       <el-form :model="form" label-width="100px">
         <el-form-item label="名称"><el-input v-model="form.name" placeholder="3-64 字符" /></el-form-item>
         <el-form-item label="类型">
-          <el-select v-model="form.type" style="width:100%" disabled>
+          <el-select v-model="form.type" style="width:100%">
             <el-option label="聊天助手 (chat)" value="chat" />
+            <el-option label="工作流 (workflow)" value="workflow" />
+            <el-option label="Agent (agent)" value="agent" disabled />
           </el-select>
-          <div class="field-hint">Agent / Workflow 引擎未就绪,暂只支持 chat。</div>
+          <div class="field-hint">
+            chat:对话(支持 RAG);workflow:节点编排(建后去「工作流」页画流程);
+            agent 引擎未就绪,暂不可建。
+          </div>
         </el-form-item>
         <el-form-item label="描述"><el-input v-model="form.description" type="textarea" /></el-form-item>
         <el-form-item label="模型">
