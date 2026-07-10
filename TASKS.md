@@ -397,6 +397,11 @@
 目标：完成 `CLAUDE.md` §2.1 的 MVP 必做范围，形成可供 20-50 人内部使用的 AI Agent 平台。  
 MVP 阶段继续坚持：**每个业务能力同时包含后端 API、前端页面、联调验收、日志/错误/权限校验**。
 
+> **优先级调整(2026-07-10)**:
+> 1. §2.6 API Key + 开放 API **已放弃**(内部工具,浏览器使用即可,不需外部集成)。
+> 2. 剩余优先级:**§2.3 RAG 完整化(RAG-002 parser / RAG-003 异步)-> §2.7 运维与管理**。
+> 3. §2.1 MODEL-002 审计、§2.4 WF-005 代码执行 留最后(可选)。
+
 ### 2.1 模型管理
 
 - [x] MVP-MODEL-001 完善模型供应商管理 UI 与 API
@@ -523,19 +528,23 @@ MVP 阶段继续坚持：**每个业务能力同时包含后端 API、前端页�
   - 完成记录(2026-07-10):agent 声明 ToolProvider 接口(ListTools/CallTool),mcp.Service 经 mcpToolAdapter 适配(app.go,转换 mcp.MCPTool->agent.MCPTool);agent 声明 AppResolver,chat.Service 经 chatAppAdapter 适配;chat.StreamChat type=agent 分发 runAgent->agent.Runner.Run;装配循环 chat(先,agent=nil)->agent->chat.SetAgent。端到端:建 agent app + 配 query_order 工具 + 聊天"订单12345发货了吗" -> DeepSeek 自主调 query_order(12345) -> 回答含订单号/金额/物流。smoke 18-agent-fc.sh。
   - 验收：可在前端看到模型输出与工具调用过程；敏感参数不进日志。
 
-### 2.6 API Key 与开放 API
+### 2.6 API Key 与开放 API(已放弃,2026-07-10)
 
-- [ ] MVP-APIKEY-001 创建 apikey 域与 API Key 管理 UI/API
+> **决策(2026-07-10)**:放弃对外集成(API Key + 开放 API)。Hify 定位团队内部工具,
+> 用户经浏览器使用即可,不需外部系统集成(CLAUDE.md §2.1 API 服务不做)。
+> 以下任务标记为「已放弃」,不纳入 MVP。若后续需要再重新评估。
+
+- [~] MVP-APIKEY-001 创建 apikey 域与 API Key 管理 UI/API
   - 产出：API Key 创建、撤销、列表、前端管理页面。
   - 依赖：P0-USER-004、P0-WEB-003。
   - 验收：只存 key_hash；只在创建时返回明文一次。
 
-- [ ] MVP-APIKEY-002 实现 API Key 鉴权 middleware
+- [~] MVP-APIKEY-002 实现 API Key 鉴权 middleware
   - 产出：支持内部系统用 API Key 调用应用。
   - 依赖：MVP-APIKEY-001、MVP-APP-001。
   - 验收：admin 可管理任意用户 Key；普通用户只能管理自己的 Key。
 
-- [ ] MVP-API-001 对外应用调用 REST/SSE API
+- [~] MVP-API-001 对外应用调用 REST/SSE API
   - 产出：非浏览器调用 chat / agent / workflow 的 REST + SSE API。
   - 依赖：MVP-APIKEY-002、MVP-AGENT-003、MVP-WF-006。
   - 验收：API Key 可鉴权；错误响应统一；SSE 可流式消费。
