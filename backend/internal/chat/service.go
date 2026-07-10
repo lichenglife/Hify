@@ -28,11 +28,19 @@ type Retriever interface {
 	Retrieve(ctx context.Context, datasetIDs []int64, query string, k int) ([]rag.Chunk, error)
 }
 
+// AgentRunner 是 agent FC 执行能力(chat 声明,agent 实现,app.go 注入)。
+// chat 不 import agent.Service(架构矩阵 §12 ⚠️ agent ❌ chat),经此接口调 agent。
+// type=agent 的 app 走 AgentRunner.Run,不走 chat 默认 StreamChat 逻辑。
+type AgentRunner interface {
+	Run(ctx context.Context, appID int64, msgs []llm.Message) (<-chan llm.StreamChunk, error)
+}
+
 // Service 是 chat 域核心编排:会话管理 / 上下文拼接 / 流式响应 / 消息存储。
 type Service struct {
 	repo             *repo
 	providerResolver ProviderModelResolver
 	retriever        Retriever
+	agent            AgentRunner
 	logger           *slog.Logger
 }
 
@@ -49,6 +57,10 @@ func WithRetriever(r Retriever) Option {
 	return func(s *Service) { s.retriever = r }
 }
 
+// SetAgent 运行时注入 AgentRunner(解装配循环:agent 依赖 chat.GetAppForAgent,
+// chat 依赖 agent.Run,故 agent 在 chat 后建,再回填)。
+func (s *Service) SetAgent(a AgentRunner) { s.agent = a }
+
 // NewService 装配 chat 域 service。db 必填;resolver 由 app.go 注入 provider.Service。
 func NewService(db *gorm.DB, resolver ProviderModelResolver, opts ...Option) *Service {
 	s := &Service{repo: newRepo(db), providerResolver: resolver}
@@ -63,10 +75,10 @@ func NewService(db *gorm.DB, resolver ProviderModelResolver, opts ...Option) *Se
 
 // ── apps + 会话管理 ──────────────────────────────────────────────
 
-// CreateApp 建 app。MVP-APP-001 决策2:允许 chat + workflow(agent 引擎未就绪)。
-// workflow app 关联 workflows 表(MVP-WF-001),建 app 后在 workflow 页建工作流。
+// CreateApp 建 app。允许 chat + workflow + agent 三种类型(agent 引擎 MVP-AGENT 已就绪)。
+// workflow app 关联 workflows 表;agent app 关联 agent_configs 表(建后配工具/RAG)。
 func (s *Service) CreateApp(ctx context.Context, ownerID int64, req CreateAppReq) (*App, error) {
-	if req.Type != AppTypeChat && req.Type != AppTypeWorkflow {
+	if req.Type != AppTypeChat && req.Type != AppTypeWorkflow && req.Type != AppTypeAgent {
 		return nil, ErrInvalidAppType
 	}
 	if req.ProviderModelID == nil || *req.ProviderModelID <= 0 {
@@ -204,7 +216,7 @@ func (s *Service) CreateConversation(ctx context.Context, appID, userID int64, r
 	if err != nil {
 		return nil, err
 	}
-	if a.Type != AppTypeChat {
+	if a.Type != AppTypeChat && a.Type != AppTypeAgent {
 		return nil, ErrInvalidAppType
 	}
 	c := &Conversation{AppID: appID, UserID: userID, Title: req.Title}
@@ -302,6 +314,10 @@ func (s *Service) StreamChat(ctx context.Context, convID int64, content string, 
 	app, err := s.repo.GetAppByID(ctx, conv.AppID)
 	if err != nil {
 		return nil, err
+	}
+	// type=agent -> 走 agent FC runner(chat 不实现 FC,经 AgentRunner 接口调 agent 域)。
+	if app.Type == AppTypeAgent {
+		return s.runAgent(ctx, conv, app, content, userID)
 	}
 	if app.Type != AppTypeChat {
 		return nil, ErrInvalidAppType
@@ -524,6 +540,72 @@ func (s *Service) PreviewStream(ctx context.Context, appID, userID int64, isAdmi
 	return ch, nil
 }
 
+// runAgent 把 agent FC runner 的 StreamChunk 转成 chat StreamEvent(agent app 专用)。
+// agent 自主管 FC loop + 工具调用,chat 只负责:存 user msg + 预存 assistant msg +
+// 转发 agent 的流式回答 + 完成后更新 assistant msg。
+func (s *Service) runAgent(ctx context.Context, conv *Conversation, app *App, content string, userID int64) (<-chan StreamEvent, error) {
+	if s.agent == nil {
+		return nil, ErrInvalidAppType // agent 引擎未配置
+	}
+	// 存 user message + 预存 assistant message(同 StreamChat 拿 msg_id)。
+	userMsg := &Message{
+		ConversationID: conv.ID, AppID: conv.AppID, UserID: userID,
+		Role: RoleUser, Content: content,
+	}
+	if err := s.repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		txRepo := s.repo.WithTx(tx)
+		if err := txRepo.CreateMessage(ctx, userMsg); err != nil {
+			return err
+		}
+		return txRepo.TouchConversation(ctx, conv.ID)
+	}); err != nil {
+		return nil, err
+	}
+	asst := &Message{
+		ConversationID: conv.ID, AppID: conv.AppID, UserID: userID,
+		Role: RoleAssistant, Content: "",
+	}
+	if err := s.repo.CreateMessage(ctx, asst); err != nil {
+		return nil, err
+	}
+
+	// 调 agent.Runner.Run(单条 user 消息;agent 自己管 RAG/工具/迭代)。
+	stream, err := s.agent.Run(ctx, app.ID, []llm.Message{
+		{Role: llm.RoleUser, Content: content},
+	})
+	if err != nil {
+		_ = s.repo.FinishMessage(ctx, asst.ID, "", 0, 0, 0, strPtr("agent_run_failed"))
+		return nil, err
+	}
+
+	ch := make(chan StreamEvent, 16)
+	go func() {
+		defer close(ch)
+		start := time.Now()
+		var sb strings.Builder
+		var usage llm.Usage
+		for chunk := range stream {
+			if chunk.Delta != "" {
+				sb.WriteString(chunk.Delta)
+				ch <- StreamEvent{Type: "message", Data: MessageDelta{Delta: chunk.Delta, MessageID: asst.ID}}
+			}
+			if chunk.Usage != nil {
+				usage = *chunk.Usage
+			}
+		}
+		_ = s.repo.FinishMessage(ctx, asst.ID, sb.String(), usage.PromptTokens, usage.CompletionTokens, msSince(start), nil)
+		_ = s.repo.TouchConversation(ctx, conv.ID)
+		ch <- StreamEvent{Type: "done", Data: StreamDone{
+			MessageID: asst.ID,
+			Tokens:    Tokens{Prompt: usage.PromptTokens, Completion: usage.CompletionTokens},
+		}}
+	}()
+	return ch, nil
+}
+
+// strPtr 辅助(若未定义)。
+func strPtr(s string) *string { return &s }
+
 // finishWithError 流内失败:UPDATE assistant msg(error_code,保留已累积 content)+ 发 error 事件。
 func (s *Service) finishWithError(ctx context.Context, msgID int64, accumulated string, start time.Time, err error, ch chan<- StreamEvent) {
 	code := classifyErr(err)
@@ -607,4 +689,30 @@ func (s *Service) ModelInUse(ctx context.Context, modelID int64) (bool, error) {
 // 由 provider.DeleteModel 逐 model ModelInUse 兜底(引用中的 model 删 → 409)。
 func (s *Service) ProviderInUse(ctx context.Context, providerID int64) (bool, error) {
 	return false, nil
+}
+
+// ── agent.AppResolver 实现(给 agent 域查 app,agent 不 import chat) ────
+// chat.Service 结构化满足 agent.AppResolver(duck typing);app.go 注入。
+
+// GetAppForAgent 返回 agent 运行所需的 app 字段(agent 不读 apps 表,经此接口)。
+func (s *Service) GetAppForAgent(ctx context.Context, appID int64) (agentAppView, error) {
+	a, err := s.repo.GetAppByID(ctx, appID)
+	if err != nil {
+		return agentAppView{}, err
+	}
+	return agentAppView{
+		ID:              a.ID,
+		Type:            string(a.Type),
+		ProviderModelID: a.ProviderModelID,
+		SystemPrompt:    a.SystemPrompt,
+	}, nil
+}
+
+// agentAppView 是 chat 返回给 agent 的 app 视图(字段与 agent.AppForAgent 一致,
+// chat 不 import agent,故独立定义;app.go 用适配器转换)。
+type agentAppView struct {
+	ID              int64
+	Type            string
+	ProviderModelID *int64
+	SystemPrompt    string
 }

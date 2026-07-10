@@ -75,8 +75,8 @@ func TestWorkflowMigration_DownUp(t *testing.T) {
 	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		t.Fatalf("first up: %v", err)
 	}
-	if err := m.Steps(-1); err != nil {
-		t.Fatalf("down 1 step: %v", err)
+	if err := m.Steps(-3); err != nil { // 回退 000009(agent)+000008(mcp)+000007(wf),drop workflows
+		t.Fatalf("down 2 steps: %v", err)
 	}
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {

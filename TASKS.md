@@ -493,15 +493,17 @@ MVP 阶段继续坚持：**每个业务能力同时包含后端 API、前端页�
 
 ### 2.5 MCP 与 Agent Function Calling
 
-- [ ] MVP-AGENT-001 创建 agent 域与 agent_configs 表
+- [x] MVP-AGENT-001 创建 agent 域与 agent_configs 表
   - 产出：agent 配置、工具绑定、模型绑定。
   - 依赖：MVP-APP-001、MVP-MODEL-001。
   - 验收：agent 应用可保存 Function Calling 配置。
+  - 完成记录(2026-07-10):迁移 000009 agent_configs(app_id 唯一,tool_ids/dataset_ids JSONB,max_iterations 1-20);agent 域六件套 + CRUD(GET/PUT /apps/:id/agent-config);开放建 agent app(chat CreateApp 允许 chat+workflow+agent);5 集成测试。configRepo 接口(便于测试注入)。
 
-- [ ] MVP-AGENT-002 实现内存工具注册表版 Function Calling runner
+- [x] MVP-AGENT-002 实现内存工具注册表版 Function Calling runner
   - 产出：FC loop，支持工具 schema、调用、结果回填。
   - 依赖：MVP-AGENT-001。
   - 验收：不依赖 MCP 即可跑通一个 fake 工具调用；不实现 ReAct。
+  - 完成记录(2026-07-10):runFC 自研 FC loop(llm 包已支持 Tools/ToolCalls/ToolChoice/FinishToolCalls):LLM 带 tools -> tool_calls -> 执行 -> 结果回喂 role=tool -> 循环,达 max_iterations 截断;只做 FC 不做 ReAct(§2.1)。单测 2 例(fake provider/tools:工具调用循环+终止;type 非 agent 校验)。
 
 - [x] MVP-MCP-001 创建 mcp 域与工具表
   - 产出：`mcp_servers`、`mcp_tools`、`app_mcp_tools`、`tool_call_logs`。
@@ -515,9 +517,10 @@ MVP 阶段继续坚持：**每个业务能力同时包含后端 API、前端页�
   - 验收：失败不影响主服务启动；错误有稳定错误码。
   - 完成记录(2026-07-09):mcp-go SSE client 集成;DiscoverTools(连 server -> Initialize -> ListTools -> 存库全量替换);CallTool(转发调用,取 TextContent);server 配置/发现/调用 admin-only。临时 callTool 端点联调验证。smoke 17。mock server 2 个(order query_order/refund_order + ticket create_ticket/query_ticket)。前端管理页待补。错误码:mcp_unreachable(503)/mcp_server_not_found(404)/mcp_tool_not_found(404)。
 
-- [ ] MVP-AGENT-003 Agent runner 接入 MCP 工具
+- [x] MVP-AGENT-003 Agent runner 接入 MCP 工具
   - 产出：Agent Function Calling 使用 MCP 工具 registry。
   - 依赖：MVP-AGENT-002、MVP-MCP-002。
+  - 完成记录(2026-07-10):agent 声明 ToolProvider 接口(ListTools/CallTool),mcp.Service 经 mcpToolAdapter 适配(app.go,转换 mcp.MCPTool->agent.MCPTool);agent 声明 AppResolver,chat.Service 经 chatAppAdapter 适配;chat.StreamChat type=agent 分发 runAgent->agent.Runner.Run;装配循环 chat(先,agent=nil)->agent->chat.SetAgent。端到端:建 agent app + 配 query_order 工具 + 聊天"订单12345发货了吗" -> DeepSeek 自主调 query_order(12345) -> 回答含订单号/金额/物流。smoke 18-agent-fc.sh。
   - 验收：可在前端看到模型输出与工具调用过程；敏感参数不进日志。
 
 ### 2.6 API Key 与开放 API

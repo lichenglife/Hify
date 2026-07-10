@@ -40,6 +40,7 @@ bash docs/dev/api-smoke/run-all.sh --skip-setup
 | 15 | `15-retrieval-test.sh` | 知识库检索调试(命中 chunk/score) | - |
 | 16 | `16-workflow-crud.sh` | 工作流 CRUD + 版本 + 发布 | - |
 | 17 | `17-mcp-discover-call.sh` | MCP server 配置/工具发现/调用 | - |
+| 18 | `18-agent-fc.sh` | Agent FC 闭环(建 agent app/配工具/聊天调工具) | - |
 
 **跳过 `08-llm-chat.sh`**:含真实 DeepSeek key,已 gitignore,其验证场景由 04+06+07+11 真实流程覆盖。
 **后续接口**按 `NN-domain-action.sh` 追加。

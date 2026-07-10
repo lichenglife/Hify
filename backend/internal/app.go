@@ -9,6 +9,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 
+	"github.com/lichenglife/Hify/backend/internal/agent"
 	"github.com/lichenglife/Hify/backend/internal/chat"
 	"github.com/lichenglife/Hify/backend/internal/mcp"
 	"github.com/lichenglife/Hify/backend/internal/platform/config"
@@ -38,6 +39,7 @@ type App struct {
 	ragSvc      *rag.Service
 	workflowSvc *workflow.Service
 	mcpSvc      *mcp.Service
+	agentSvc    *agent.Service
 }
 
 // NewApp 构造一个最小可启动的 App 实例。
@@ -105,6 +107,19 @@ func NewApp(deps Deps) *App {
 
 		// mcp 域:依赖 DB。MCP-001/002 server CRUD + 工具发现 + 调用(mcp-go client)。
 		app.mcpSvc = mcp.NewService(deps.DB, mcp.WithLogger(deps.Logger))
+
+		// agent 域:依赖 provider(经接口)+ rag(经接口)+ mcp(经 ToolProvider 适配器)+
+		//   chat(经 AppResolver 适配器,拿 app 配置)。FC runner 自研。
+		// 装配循环:agent 依赖 chat(AppResolver),chat 依赖 agent(AgentRunner);
+		// 先建 chat(上面,agent=nil)-> agent -> chat.SetAgent(agent)。
+		app.agentSvc = agent.NewService(deps.DB,
+			agent.WithLogger(deps.Logger),
+			agent.WithResolver(app.providerSvc),
+			agent.WithRetriever(app.ragSvc),
+			agent.WithTools(mcpToolAdapter{mcpSvc: app.mcpSvc}),
+			agent.WithApps(chatAppAdapter{chatSvc: app.chatSvc}),
+		)
+		app.chatSvc.SetAgent(app.agentSvc)
 	}
 
 	registerRoutes(app)
@@ -153,4 +168,45 @@ func (c compositeRefChecker) ProviderInUse(ctx context.Context, providerID int64
 		return true, nil
 	}
 	return c.rag.ProviderInUse(ctx, providerID)
+}
+
+// mcpToolAdapter 把 mcp.Service 适配成 agent.ToolProvider(转换 mcp.MCPTool -> agent.MCPTool)。
+// 定义在组装根,可 import mcp + agent;两者经适配器解耦,不直接 import 对方。
+type mcpToolAdapter struct{ mcpSvc *mcp.Service }
+
+func (a mcpToolAdapter) ListTools(ctx context.Context) ([]agent.MCPTool, error) {
+	tools, err := a.mcpSvc.ListTools(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]agent.MCPTool, len(tools))
+	for i, t := range tools {
+		out[i] = agent.MCPTool{
+			ID:          t.ID,
+			Name:        t.Name,
+			Description: t.Description,
+			InputSchema: t.InputSchema,
+		}
+	}
+	return out, nil
+}
+
+func (a mcpToolAdapter) CallTool(ctx context.Context, toolID int64, args map[string]any) (string, bool, error) {
+	return a.mcpSvc.CallTool(ctx, toolID, args)
+}
+
+// chatAppAdapter 把 chat.Service 适配成 agent.AppResolver(转换 chat.agentAppView -> agent.AppForAgent)。
+type chatAppAdapter struct{ chatSvc *chat.Service }
+
+func (a chatAppAdapter) GetAppForAgent(ctx context.Context, appID int64) (agent.AppForAgent, error) {
+	v, err := a.chatSvc.GetAppForAgent(ctx, appID)
+	if err != nil {
+		return agent.AppForAgent{}, err
+	}
+	return agent.AppForAgent{
+		ID:              v.ID,
+		Type:            v.Type,
+		ProviderModelID: v.ProviderModelID,
+		SystemPrompt:    v.SystemPrompt,
+	}, nil
 }

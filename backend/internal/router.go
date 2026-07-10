@@ -10,6 +10,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 
+	"github.com/lichenglife/Hify/backend/internal/agent"
 	"github.com/lichenglife/Hify/backend/internal/chat"
 	"github.com/lichenglife/Hify/backend/internal/mcp"
 	"github.com/lichenglife/Hify/backend/internal/platform/httpx"
@@ -45,6 +46,13 @@ func registerRoutes(app *App) {
 		if app.mcpSvc != nil {
 			mcp.NewHandler(app.mcpSvc,
 				mcp.WithUserIDGetter(user.CurrentUserID),
+			).Register(admin)
+		}
+
+		// agent 域:agent 配置 admin-only(app.type=agent 的配置)。
+		if app.agentSvc != nil {
+			agent.NewHandler(app.agentSvc,
+				agent.WithUserIDGetter(user.CurrentUserID),
 			).Register(admin)
 		}
 

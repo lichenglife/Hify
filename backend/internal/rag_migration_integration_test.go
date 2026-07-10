@@ -100,7 +100,7 @@ func TestRAGMigration_DownUp(t *testing.T) {
 	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		t.Fatalf("first up: %v", err)
 	}
-	if err := m.Steps(-3); err != nil { // 回退 000007(wf)+000006(app_datasets)+000005(rag),drop datasets
+	if err := m.Steps(-5); err != nil { // 回退 000009(agent)+000008(mcp)+000007(wf)+000006(app_datasets)+000005(rag),drop datasets
 		t.Fatalf("down 3 steps: %v", err)
 	}
 	db, err := sql.Open("pgx", dsn)
