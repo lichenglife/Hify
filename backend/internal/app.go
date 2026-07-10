@@ -79,7 +79,7 @@ func NewApp(deps Deps) *App {
 		}
 		app.providerSvc = provider.NewService(deps.DB, opts...)
 		// rag 域:依赖 provider(经 EmbeddingModelResolver 接口)+ DB + 上传目录配置。
-		ragCfg := rag.Config{UploadDir: deps.Config.UploadDir, MaxSizeMB: deps.Config.MaxUploadSizeMB}
+		ragCfg := rag.Config{UploadDir: deps.Config.UploadDir, MaxSizeMB: deps.Config.MaxUploadSizeMB, ParserURL: deps.Config.ParserURL}
 		if ragCfg.UploadDir == "" {
 			ragCfg.UploadDir = "data/uploads"
 		}

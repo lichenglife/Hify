@@ -68,9 +68,10 @@ run 15-retrieval-test.sh
 run 16-workflow-crud.sh
 run 17-mcp-discover-call.sh
 run 18-agent-fc.sh
+run 19-rag-parser.sh
 
 section "✓ 阶段 0 API 冒烟集合全部通过"
 echo "复现路径:health → auth → me → provider(config+test) → chat app → SSE 流式 →"
 echo "          dataset → 上传 embedding → RAG 对话 → 应用 CRUD → Prompt 调试 → 绑定知识库"
 echo ""
-echo "脚本顺序:00 01 setup-llm 02 03 04 05 06 07 09 10 11 12 13 14 15 16 17 18(跳过 08:真 key 已 gitignore)"
+echo "脚本顺序:00 01 setup-llm 02 03 04 05 06 07 09 10 11 12 13 14 15 16 17 18 19(跳过 08:真 key 已 gitignore)"

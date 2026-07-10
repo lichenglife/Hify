@@ -1,0 +1,4 @@
+fastapi
+uvicorn[standard]
+python-multipart
+unstructured[pdf,docx,pptx,html]

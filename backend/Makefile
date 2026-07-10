@@ -4,7 +4,7 @@
 # 详细约束见 .claude/directory-standard.md 与 .claude/code-organization.md。
 # 数据库迁移使用 golang-migrate，连接串来自环境变量 DATABASE_URL。
 
-.PHONY: tidy build test test-integration run lint migrate-up migrate-down migrate-status run-mcp-sql-server run-mcp-sql-client run-mcp-order run-mcp-ticket run-mcp-mocks
+.PHONY: tidy build test test-integration run lint migrate-up migrate-down migrate-status run-mcp-sql-server run-mcp-sql-client run-mcp-order run-mcp-ticket run-mcp-mocks run-parser
 
 # 安装 / 更新依赖
 tidy:
@@ -81,3 +81,8 @@ run-mcp-mocks:
 	@go run ./cmd/mcp-servers/ticket > /tmp/mcp-ticket.log 2>&1 &
 	@sleep 2
 	@grep -h "listening" /tmp/mcp-order.log /tmp/mcp-ticket.log || echo "（查看 /tmp/mcp-*.log 排查）"
+# ── Python parser 微服务(RAG-002 解析 PDF/Word/PPT/HTML)─────────
+# 本地开发:uvicorn 直跑(需先 cd parser && pip install -r requirements.txt)。
+# 生产:docker compose 起(见 deployments/docker-compose.yml parser 服务)。
+run-parser:
+	cd ../parser && python3 -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload

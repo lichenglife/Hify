@@ -31,14 +31,16 @@ type EmbeddingModelResolver interface {
 type Config struct {
 	UploadDir string // 上传根目录(容器内/进程内路径,如 data/uploads)
 	MaxSizeMB int    // 单文件上限(MB),默认 50
+	ParserURL string // Python parser 微服务地址(空则不支持 PDF/Word;md/txt 仍可上传)
 }
 
 // Service 是 rag 域核心编排:知识库管理 / 文件上传 / 分段 / embedding / 检索。
 type Service struct {
-	repo     *repo
-	resolver EmbeddingModelResolver
-	cfg      Config
-	logger   *slog.Logger
+	repo        *repo
+	resolver    EmbeddingModelResolver
+	cfg         Config
+	parser      *ParserClient // nil 时 PDF/Word 上传标 failed
+	logger      *slog.Logger
 }
 
 // Option 是 NewService 的可选项。
@@ -47,8 +49,15 @@ type Option func(*Service)
 // WithLogger 注入结构化日志器。
 func WithLogger(l *slog.Logger) Option { return func(s *Service) { s.logger = l } }
 
-// WithConfig 注入运行时配置(上传目录 + 大小限制)。
-func WithConfig(cfg Config) Option { return func(s *Service) { s.cfg = cfg } }
+// WithConfig 注入运行时配置(上传目录 + 大小限制 + parser url)。
+func WithConfig(cfg Config) Option {
+	return func(s *Service) {
+		s.cfg = cfg
+		if cfg.ParserURL != "" {
+			s.parser = NewParserClient(cfg.ParserURL)
+		}
+	}
+}
 
 // NewService 装配 rag 域 service。db 必填;resolver 由 app.go 注入 provider.Service。
 func NewService(db *gorm.DB, resolver EmbeddingModelResolver, opts ...Option) *Service {
@@ -181,8 +190,14 @@ func (s *Service) DeleteDataset(ctx context.Context, id, userID int64, isAdmin b
 
 // ── 文档上传 + embedding 入库 ──────────────────────────────────
 
-// allowedExts 阶段0 仅允许 MD/TXT(契约 §7)。
-var allowedExts = map[string]bool{".md": true, ".txt": true}
+// allowedExts 允许上传的扩展名(MVP-RAG-002 扩充:md/txt 本地解析;pdf/docx/pptx/html 走 parser)。
+var allowedExts = map[string]bool{
+	".md": true, ".txt": true,
+	".pdf": true, ".docx": true, ".pptx": true, ".html": true, ".htm": true,
+}
+
+// localParseExts 本地直读(纯文本,不需 parser)。
+var localParseExts = map[string]bool{".md": true, ".txt": true}
 
 // UploadDocument 处理一次上传:校验 → 落盘 → 分段 → 批量 embedding → 入库 → 状态流转。
 // 阶段0 同步处理(契约 §7);任一环节失败 → status=failed + error_msg,不抛半成品 chunks。
@@ -237,8 +252,18 @@ func (s *Service) UploadDocument(ctx context.Context, datasetID, userID int64, i
 		s.logger.Warn("update storage_path failed", "doc", doc.ID, "err", err)
 	}
 
+	// 解析文本:md/txt 本地直读;pdf/docx/pptx/html 走 parser 微服务(MVP-RAG-002)。
+	text, perr := s.parseFile(ctx, ext, doc.Filename, data)
+	if perr != nil {
+		s.logger.Warn("parse document failed", "doc", doc.ID, "ext", ext, "err", perr)
+		_ = s.repo.UpdateDocumentStatus(ctx, doc.ID, DocStatusFailed, "parse: "+perr.Error())
+		doc.Status = DocStatusFailed
+		doc.ErrorMsg = "parse: " + perr.Error()
+		return doc, nil
+	}
+
 	// 处理(分段 + embedding + 入库)。失败 → status=failed。
-	chunkCount, err := s.indexDocument(ctx, d, doc, string(data))
+	chunkCount, err := s.indexDocument(ctx, d, doc, text)
 	if err != nil {
 		s.logger.Warn("index document failed", "doc", doc.ID, "err", err)
 		_ = s.repo.UpdateDocumentStatus(ctx, doc.ID, DocStatusFailed, err.Error())
@@ -252,6 +277,20 @@ func (s *Service) UploadDocument(ctx context.Context, datasetID, userID int64, i
 }
 
 // indexDocument 分段 → 批量 embedding → 入库 chunks → 更新 chunk_count。返回 chunk 数。
+// parseFile 按扩展名解析文件为纯文本(MVP-RAG-002)。
+// md/txt 本地直读(decode);pdf/docx/pptx/html 走 parser 微服务(经 ParserClient)。
+// parser 未配置或不可达 -> error(调用方标 document failed)。
+func (s *Service) parseFile(ctx context.Context, ext, filename string, data []byte) (string, error) {
+	if localParseExts[ext] {
+		return string(data), nil
+	}
+	// 需 parser 的格式。
+	if s.parser == nil {
+		return "", fmt.Errorf("parser not configured (cannot parse %s)", ext)
+	}
+	return s.parser.Parse(ctx, filename, data)
+}
+
 func (s *Service) indexDocument(ctx context.Context, d *Dataset, doc *Document, text string) (int, error) {
 	chunks := Split(text, defaultChunkSize, defaultOverlap)
 	if len(chunks) == 0 {

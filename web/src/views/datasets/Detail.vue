@@ -12,7 +12,7 @@
       <template #header>
         <div class="doc-header">
           <span>文档</span>
-          <el-upload :show-file-list="false" :before-upload="onUpload" accept=".md,.txt">
+          <el-upload :show-file-list="false" :before-upload="onUpload" accept=".md,.txt,.pdf,.docx,.pptx,.html">
             <el-button type="primary" :loading="uploading">上传 Markdown/TXT</el-button>
           </el-upload>
         </div>

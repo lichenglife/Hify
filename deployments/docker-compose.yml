@@ -66,11 +66,15 @@ services:
     restart: unless-stopped
 
   parser:
-    profiles: ["app"]
     build:
       context: ../parser
       dockerfile: Dockerfile
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
 volumes:
   caddy_data:

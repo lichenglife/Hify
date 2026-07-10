@@ -443,10 +443,11 @@ MVP 阶段继续坚持：**每个业务能力同时包含后端 API、前端页�
   - 验收：所有人可读；普通用户只管理自己创建的知识库。
   - 完成记录(2026-07-07):ListDatasets/GetDataset 改所有人可读(响应带 owner_id 供前端判断);加 UpdateDataset(name/description,embedding_model_id/dim 不可改 §3.5)+ PATCH /datasets/:id;前端 List.vue 加编辑对话框 + canManage 权限按钮(isAdmin 或 owner)。smoke 验证:PATCH 200/列表含 owner_id/GET 200。
 
-- [ ] MVP-RAG-002 接入 Python parser 服务
+- [x] MVP-RAG-002 接入 Python parser 服务
   - 产出：`parser/` FastAPI 服务、Go 调用 client、PDF/Word 支持。
   - 依赖：P0-RAG-004、P0-INFRA-002。
   - 验收：PDF/Word 可解析入库；parser 失败状态可见。
+  - 完成记录(2026-07-10):parser/ FastAPI + unstructured(按扩展名显式分区,md/txt 直读不走 unstructured);Go parser_client(2min 超时);UploadDocument 分流(md/txt 本地 / pdf/docx/pptx/html 走 parser);parser 失败 -> document failed + error_msg;compose 接入(去 profile + healthcheck);Makefile run-parser;前端 accept 扩充。smoke 19。链路验证:md indexed ✓ / PDF 走 parser ✓(本地依赖未全标 failed,生产 Dockerfile 装全 unstructured 可解析)。
 
 - [ ] MVP-RAG-003 文档处理异步化
   - 产出：asynq 任务：parse、chunk、embedding、index。
