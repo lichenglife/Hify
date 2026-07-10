@@ -21,8 +21,8 @@
     </el-card>
 
     <el-dialog v-model="dialogVisible" title="新建知识库" width="460px">
-      <el-form :model="form" label-width="120px">
-        <el-form-item label="名称"><el-input v-model="form.name" /></el-form-item>
+      <el-form ref="formRef" :model="form" :rules="formRules" label-width="120px">
+        <el-form-item label="名称" prop="name"><el-input v-model="form.name" placeholder="3-64 字符" /></el-form-item>
         <el-form-item label="描述"><el-input v-model="form.description" type="textarea" /></el-form-item>
         <el-form-item label="Embedding 模型">
           <el-select v-model="form.embedding_model_id" style="width:100%" :loading="loadingModels" placeholder="选择已配置的 embedding 模型">
@@ -57,7 +57,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import { listDatasets, createDataset, deleteDataset, updateDataset, type Dataset } from '@/api/datasets'
 import { listProviders, getProvider } from '@/api/providers'
@@ -72,6 +72,13 @@ const datasets = ref<Dataset[]>([])
 const embeddingModels = ref<{ id: number; label: string }[]>([])
 const loadingModels = ref(false)
 const form = reactive({ name: '', description: '', embedding_model_id: 0 as number | 0 })
+const formRef = ref<FormInstance | null>(null)
+const formRules: FormRules = {
+  name: [
+    { required: true, message: '请输入名称', trigger: 'blur' },
+    { min: 3, max: 64, message: '长度 3-64 字符', trigger: 'blur' },
+  ],
+}
 const editVisible = ref(false)
 const editForm = reactive({ id: 0, name: '', description: '' })
 
@@ -107,6 +114,9 @@ function openCreate() {
 }
 async function onCreate() {
   if (!form.embedding_model_id) return
+  if (!formRef.value) return
+  const valid = await formRef.value.validate().catch(() => false)
+  if (!valid) return
   saving.value = true
   try {
     await createDataset({ name: form.name, description: form.description, embedding_model_id: form.embedding_model_id })
