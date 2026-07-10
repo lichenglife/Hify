@@ -58,7 +58,9 @@ const datasets = ref<Dataset[]>([]); const selectedDatasetIds = ref<number[]>([]
 const input = ref(''); const pendingText = ref(''); const msgList = ref<HTMLElement | null>(null)
 
 async function load() {
-  apps.value = (await listApps({ type: 'chat' })).items
+  // 聊天页可选 chat + agent 类型 app(chat 对话 / agent FC 调工具);workflow 不在此发起。
+  const all = (await listApps()).items
+  apps.value = all.filter(a => a.type === 'chat' || a.type === 'agent')
   if (apps.value.length) { selectedAppId.value = apps.value[0].id; await loadConvs() }
   try { datasets.value = (await listDatasets()).items } catch { /* 知识库加载失败不阻塞对话 */ }
 }
