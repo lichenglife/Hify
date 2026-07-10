@@ -72,7 +72,7 @@ import { ElMessage } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import { getApp, updateApp, getAgentConfig, putAgentConfig, previewStream, getAppDatasets, setAppDatasets, type App, type AgentConfig } from '@/api/apps'
 import { listProviders, getProvider } from '@/api/providers'
-import { type McpTool } from '@/api/mcpTools'
+import { listMcpServers, listMcpTools, type McpTool } from '@/api/mcpTools'
 import { listDatasets, type Dataset } from '@/api/datasets'
 import { ApiError } from '@/api/errors'
 
@@ -106,6 +106,20 @@ async function loadLLMModels() {
   } catch (e) { ElMessage.error(e instanceof ApiError ? e.message : '加载模型失败') } finally { loadingModels.value = false }
 }
 
+async function loadMcpTools() {
+  try {
+    const servers = (await listMcpServers()).items
+    const opts: McpTool[] = []
+    for (const s of servers) {
+      try {
+        const r = await listMcpTools(s.id)
+        opts.push(...r.items)
+      } catch { /* 单 server 失败跳过 */ }
+    }
+    toolOptions.value = opts
+  } catch { toolOptions.value = [] }
+}
+
 async function load() {
   loading.value = true
   try {
@@ -114,16 +128,16 @@ async function load() {
     systemPrompt.value = a.system_prompt
     // LLM 模型加载独立(基础信息必需),不被其他可选数据失败阻断。
     await loadLLMModels()
-    // 可选数据:datasets/boundDatasets 容错。tools(agent 绑定 MCP 工具)属 MVP-AGENT-001,
-    // 暂留空,不阻断页面加载。
+    // 可选数据:datasets/MCP tools 容错,不阻断页面加载。
     try {
       const ds = await listDatasets()
       datasetOptions.value = ds.items
-    } catch (e) { /* datasets 降级为空 */ }
+    } catch { /* datasets 降级为空 */ }
+    await loadMcpTools()
     try { boundDatasets.value = await getAppDatasets(id.value) } catch { /* app_datasets 未绑,空 */ }
     if (a.type === 'agent') {
       try { const cfg = await getAgentConfig(id.value); Object.assign(agentForm, cfg); boundDatasets.value = cfg.dataset_ids }
-      catch { /* agent-config 未实现(MVP-AGENT-001),agent app 暂不可配置 */ }
+      catch { /* agent-config 未配,用默认 */ }
     }
   } catch (e) { ElMessage.error(e instanceof ApiError ? e.message : '加载失败') } finally { loading.value = false }
 }

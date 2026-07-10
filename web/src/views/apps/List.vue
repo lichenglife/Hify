@@ -32,11 +32,11 @@
           <el-select v-model="form.type" style="width:100%">
             <el-option label="聊天助手 (chat)" value="chat" />
             <el-option label="工作流 (workflow)" value="workflow" />
-            <el-option label="Agent (agent)" value="agent" disabled />
+            <el-option label="Agent (agent)" value="agent" />
           </el-select>
           <div class="field-hint">
             chat:对话(支持 RAG);workflow:节点编排(建后去「工作流」页画流程);
-            agent 引擎未就绪,暂不可建。
+            agent:LLM 自主调工具(建后去「应用编辑」配工具)。
           </div>
         </el-form-item>
         <el-form-item label="描述"><el-input v-model="form.description" type="textarea" /></el-form-item>
