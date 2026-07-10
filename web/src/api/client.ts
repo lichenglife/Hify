@@ -73,8 +73,10 @@ export async function upload<T>(url: string, file: File, extra?: Record<string, 
   const form = new FormData()
   form.append('file', file)
   if (extra) for (const [k, v] of Object.entries(extra)) form.append(k, v)
+  // 上传含 parser 解析(PDF/Word)+ 批量 embedding,15s 默认超时不够,单独放宽到 5min。
   const resp = await client.post<T>(url, form, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 300_000,
   })
   return resp.data
 }

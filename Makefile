@@ -25,7 +25,7 @@ COMPOSE := docker compose -f $(DEPLOY_DIR)/docker-compose.yml
 .DEFAULT_GOAL := help
 .PHONY: help \
         install web-install be-tidy \
-        dev web-dev be-dev be-run dev-backend \
+        dev web-dev be-dev be-run dev-backend dev-all dev-stop \
         build web-build be-build be-build-migrate \
         test be-test web-typecheck \
         lint be-lint \
@@ -55,6 +55,8 @@ dev: ## 提示如何并行启动前后端（make 不擅长长驻并行，用两�
 	@echo "请在两个终端分别执行："
 	@echo "  终端 A:  make dev-backend  # 后端 :8080(加载 deployments/.env + 动态容器 IP)"
 	@echo "  终端 B:  VITE_USE_MOCK=false make web-dev   # 前端打真后端(默认 true 走 MSW)"
+	@echo ""
+	@echo "或一键全启动:make dev-all(前后端+parser+mcp-mocks 全后台)"
 
 be-dev: be-run ## 后端：本地启动（go run；如装了 air 可自行替换）
 be-run: ## 后端：go run ./cmd/server
@@ -65,6 +67,38 @@ dev-backend: ## 后端：source deployments/.env(含 LLM_KEY_ENCRYPTION_KEY)+ �
 
 web-dev: ## 前端：vite dev server
 	cd $(WEB_DIR) && $(PNPM) dev
+
+# 一键全启动(后台):parser(:8000)+ mcp-mocks(:9001/9002)+ 后端(:8080)+ 前端(:5173)。
+# 日志:/tmp/hify-{parser,backend,frontend,mcp-*,web}.log。停止:make dev-stop。
+# 前置:docker compose up -d postgres redis(基础设施)。
+dev-all: ## 一键后台启动前后端 + parser + mcp-mocks(日志 /tmp/hify-*.log)
+	@echo "启动中... 日志 /tmp/hify-*.log"
+	@# 1. parser(Python,:8000)
+	@pgrep -f "uvicorn main:app" >/dev/null || (cd parser && nohup python3 -m uvicorn main:app --host 0.0.0.0 --port 8000 > /tmp/hify-parser.log 2>&1 &)
+	@# 2. mock mcp servers(:9001 order / :9002 ticket)
+	@pgrep -f "mcp-servers/order" >/dev/null || (cd backend && nohup go run ./cmd/mcp-servers/order > /tmp/hify-mcp-order.log 2>&1 &)
+	@pgrep -f "mcp-servers/ticket" >/dev/null || (cd backend && nohup go run ./cmd/mcp-servers/ticket > /tmp/hify-mcp-ticket.log 2>&1 &)
+	@# 3. 后端(:8080,加载 .env + 动态容器 IP)
+	@pgrep -f "hify-server\|go run ./cmd/server" >/dev/null || (nohup bash deployments/run-dev.sh > /tmp/hify-backend.log 2>&1 &)
+	@# 4. 前端(:5173,打真后端)
+	@pgrep -f "vite" >/dev/null || (cd web && VITE_USE_MOCK=false nohup $(PNPM) dev > /tmp/hify-frontend.log 2>&1 &)
+	@sleep 5
+	@echo "✓ 全部启动(各进程后台运行)"
+	@echo "  前端:   http://localhost:5173  (VITE_USE_MOCK=false)"
+	@echo "  后端:   http://localhost:8080"
+	@echo "  parser: http://localhost:8000  (RAG PDF/Word 解析)"
+	@echo "  mcp:    :9001 order / :9002 ticket  (Agent 工具)"
+	@echo ""
+	@echo "日志:tail -f /tmp/hify-backend.log /tmp/hify-frontend.log /tmp/hify-parser.log"
+	@echo "停止:make dev-stop"
+
+dev-stop: ## 停止 dev-all 启动的所有进程
+	@pkill -f "uvicorn main:app" 2>/dev/null || true
+	@pkill -f "mcp-servers/" 2>/dev/null || true
+	@pkill -f "hify-server" 2>/dev/null || true
+	@pkill -f "go run ./cmd/server" 2>/dev/null || true
+	@pkill -f "vite" 2>/dev/null || true
+	@echo "✓ 已停止(parser/mcp/backend/frontend)"
 
 # ── 构建 ─────────────────────────────────────────────────────────────
 build: be-build web-build ## 构建前后端产物
