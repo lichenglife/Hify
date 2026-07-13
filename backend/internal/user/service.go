@@ -109,6 +109,49 @@ func (s *Service) EnsureInitialAdmin(ctx context.Context, username, password str
 	return nil
 }
 
+// ── 用户管理(admin,MVP-ADMIN-001)──────────────────────────────
+
+// ListUsers 列所有用户(admin 管理后台)。
+func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
+	return s.repo.ListUsers(ctx)
+}
+
+// CreateUser 创建用户(admin)。role 默认 user;密码 >=8 字符。
+func (s *Service) CreateUser(ctx context.Context, username, password, role string) (*User, error) {
+	username = strings.TrimSpace(username)
+	if username == "" || password == "" {
+		return nil, errors.New("user: username/password required")
+	}
+	if len(password) < 8 {
+		return nil, errors.New("user: password must be at least 8 chars")
+	}
+	r := Role(role)
+	if r != RoleAdmin && r != RoleUser {
+		r = RoleUser
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, fmt.Errorf("hash password: %w", err)
+	}
+	u := &User{Username: username, PasswordHash: string(hash), Role: r}
+	if err := s.repo.CreateIfAbsent(ctx, u); err != nil {
+		return nil, err
+	}
+	return u, nil
+}
+
+// ResetPassword 重置用户密码(admin)。密码 >=8 字符。
+func (s *Service) ResetPassword(ctx context.Context, id int64, password string) error {
+	if len(password) < 8 {
+		return errors.New("user: password must be at least 8 chars")
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("hash password: %w", err)
+	}
+	return s.repo.ResetPassword(ctx, id, string(hash))
+}
+
 // ── JWT issuer 默认实现 ──────────────────────────────────────
 
 type jwtIssuer struct {

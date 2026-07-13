@@ -552,37 +552,37 @@ MVP 阶段继续坚持：**每个业务能力同时包含后端 API、前端页�
 
 ### 2.7 会话日志、管理后台与发布
 
-- [ ] MVP-LOG-001 完善会话日志查询前后端闭环
+- [x] MVP-LOG-001 完善会话日志查询前后端闭环
   - 产出：按 app、user、时间过滤的日志 API 与页面。
   - 依赖：P0-CHAT-001、P0-WEB-003。
   - 验收：admin 看全部；普通用户只看自己；大表查询使用 keyset pagination。
 
-- [ ] MVP-LOG-002 记录 Token、耗时、错误、成本
+- [x] MVP-LOG-002 记录 Token、耗时、错误、成本
   - 产出：LLM 调用结果写入 messages 或调用日志字段。
   - 依赖：P0-LLM-002、P0-CHAT-002。
   - 验收：日志不包含完整 prompt 和敏感数据。
 
-- [ ] MVP-ADMIN-001 用户管理前后端闭环
+- [x] MVP-ADMIN-001 用户管理前后端闭环
   - 产出：admin 创建用户、禁用用户、重置密码、用户管理页面。
   - 依赖：P0-USER-004、P0-WEB-003。
   - 验收：普通用户不可访问用户管理。
 
-- [ ] MVP-ADMIN-002 角色权限中间件完善
+- [x] MVP-ADMIN-002 角色权限中间件完善
   - 产出：admin/user 两角色硬编码权限。
   - 依赖：MVP-ADMIN-001。
   - 验收：权限矩阵符合 `CLAUDE.md` §2.4。
 
-- [ ] MVP-OPS-001 完善生产 Dockerfile 与 compose 部署
+- [x] MVP-OPS-001 完善生产 Dockerfile 与 compose 部署
   - 产出：Go 多阶段构建、前端构建、parser 镜像、Caddy 静态托管。
   - 依赖：阶段 0 部署闭环。
   - 验收：单机 Docker Compose 可启动 5 容器。
 
-- [ ] MVP-OPS-002 实现 Postgres 备份脚本
+- [x] MVP-OPS-002 实现 Postgres 备份脚本
   - 产出：每日 `pg_dump -Fc`，保留 7 天。
   - 依赖：MVP-OPS-001。
   - 验收：备份文件可生成；恢复步骤有文档。
 
-- [ ] MVP-OPS-003 完成发布检查清单
+- [x] MVP-OPS-003 完成发布检查清单
   - 产出：发布前测试、构建、迁移、冒烟 checklist。
   - 依赖：MVP 核心功能。
   - 验收：符合 `.claude/release-standard.md`。

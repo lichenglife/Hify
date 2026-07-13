@@ -34,6 +34,9 @@ func registerRoutes(app *App) {
 		admin := api.Group("")
 		admin.Use(auth, requireAdmin())
 
+		// user 域:用户管理(admin)。
+		user.NewHandler(app.userSvc).RegisterAdmin(admin)
+
 		// 模型供应商域:仅 admin。provider 域本身不 import user(架构矩阵 §12)。
 		if app.providerSvc != nil {
 			provider.NewHandler(

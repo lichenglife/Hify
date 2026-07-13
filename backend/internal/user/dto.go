@@ -32,3 +32,22 @@ func toUserDTO(u *User) UserDTO {
 		CreatedAt: u.CreatedAt,
 	}
 }
+
+// ── 用户管理(admin,MVP-ADMIN-001)──────────────────────────────
+
+// CreateUserReq 创建用户(admin)。
+type CreateUserReq struct {
+	Username string `json:"username" binding:"required,min=3,max=64"`
+	Password string `json:"password" binding:"required,min=8,max=128"`
+	Role     string `json:"role" binding:"omitempty,oneof=admin user"`
+}
+
+// ResetPasswordReq 重置密码(admin)。
+type ResetPasswordReq struct {
+	Password string `json:"password" binding:"required,min=8,max=128"`
+}
+
+// UserListResp 用户列表。
+type UserListResp struct {
+	Items []UserDTO `json:"items"`
+}

@@ -3,6 +3,7 @@ package user
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -22,6 +23,59 @@ func NewHandler(svc *Service) *Handler { return &Handler{svc: svc} }
 func (h *Handler) Register(rg *gin.RouterGroup) {
 	rg.POST("/auth/login", h.login)
 	rg.GET("/me", h.AuthRequired(), h.me)
+}
+
+// RegisterAdmin 在 admin 保护的路由组上注册用户管理端点(MVP-ADMIN-001)。
+func (h *Handler) RegisterAdmin(rg *gin.RouterGroup) {
+	rg.GET("/users", h.listUsers)
+	rg.POST("/users", h.createUser)
+	rg.POST("/users/:id/reset-password", h.resetPassword)
+}
+
+func (h *Handler) listUsers(c *gin.Context) {
+	us, err := h.svc.ListUsers(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": gin.H{"code": "internal_error", "message": err.Error()}})
+		return
+	}
+	items := make([]UserDTO, 0, len(us))
+	for i := range us {
+		items = append(items, toUserDTO(&us[i]))
+	}
+	c.JSON(http.StatusOK, UserListResp{Items: items})
+}
+
+func (h *Handler) createUser(c *gin.Context) {
+	var req CreateUserReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "validation_failed", "message": err.Error()}})
+		return
+	}
+	u, err := h.svc.CreateUser(c.Request.Context(), req.Username, req.Password, req.Role)
+	if err != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": gin.H{"code": "conflict", "message": err.Error()}})
+		return
+	}
+	c.JSON(http.StatusCreated, toUserDTO(u))
+}
+
+func (h *Handler) resetPassword(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "validation_failed", "message": "invalid id"}})
+		return
+	}
+	var req ResetPasswordReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "validation_failed", "message": err.Error()}})
+		return
+	}
+	if err := h.svc.ResetPassword(c.Request.Context(), id, req.Password); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": gin.H{"code": "internal_error", "message": err.Error()}})
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func (h *Handler) login(c *gin.Context) {

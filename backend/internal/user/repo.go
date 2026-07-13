@@ -48,3 +48,25 @@ func (r *repo) CreateIfAbsent(ctx context.Context, u *User) error {
 	}
 	return nil
 }
+
+// ListUsers 列未软删用户(管理后台用)。
+func (r *repo) ListUsers(ctx context.Context) ([]User, error) {
+	var us []User
+	err := r.db.WithContext(ctx).
+		Where("deleted_at IS NULL").
+		Order("created_at DESC, id DESC").
+		Find(&us).Error
+	return us, err
+}
+
+// ResetPassword 重置用户密码(更新 password_hash)。
+func (r *repo) ResetPassword(ctx context.Context, id int64, passwordHash string) error {
+	res := r.db.WithContext(ctx).Model(&User{}).Where("id = ?", id).Update("password_hash", passwordHash)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrUserNotFound
+	}
+	return nil
+}
