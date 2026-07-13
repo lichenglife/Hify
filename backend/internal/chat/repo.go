@@ -199,6 +199,34 @@ func (r *repo) ListMessagesByConversation(ctx context.Context, convID int64, lim
 	return ms, hasMore, nil
 }
 
+// ListLogs 日志查询(MVP-LOG-001):按 app/user 过滤,keyset 倒序(最近在前)。
+// skipUser=true(admin)见全部;appID>0 过滤应用。limit 上限 100。
+func (r *repo) ListLogs(ctx context.Context, userID int64, skipUser bool, appID int64, limit int, cur *cursor) ([]Message, bool, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	q := r.db.WithContext(ctx).Model(&Message{}).
+		Where("role = ? OR role = ?", "user", "assistant") // 只看对话消息,过滤 system/tool
+	if !skipUser {
+		q = q.Where("user_id = ?", userID)
+	}
+	if appID > 0 {
+		q = q.Where("app_id = ?", appID)
+	}
+	if cur != nil {
+		q = q.Where("(created_at < ? OR (created_at = ? AND id < ?))", cur.ts, cur.ts, cur.id)
+	}
+	var ms []Message
+	if err := q.Order("created_at DESC, id DESC").Limit(limit + 1).Find(&ms).Error; err != nil {
+		return nil, false, err
+	}
+	hasMore := len(ms) > limit
+	if hasMore {
+		ms = ms[:limit]
+	}
+	return ms, hasMore, nil
+}
+
 // AppReferencesModel 判定是否有未软删 app 引用该 provider_model_id。
 // 供 provider.ReferenceChecker.ModelInUse 调用(provider 域不读 apps 表,§11)。
 func (r *repo) AppReferencesModel(ctx context.Context, modelID int64) (bool, error) {

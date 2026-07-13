@@ -1,0 +1,8 @@
+# 构建上下文排除(减小镜像构建上下文体积)
+bin/
+*.test
+*.out
+.git
+.gitignore
+.air.toml
+configs/

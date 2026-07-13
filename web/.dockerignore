@@ -1,0 +1,6 @@
+# 构建上下文排除
+node_modules/
+dist/
+.git
+.gitignore
+*.md

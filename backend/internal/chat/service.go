@@ -295,6 +295,32 @@ func (s *Service) ListMessages(ctx context.Context, convID, userID int64, isAdmi
 	return ms, hasMore, next, nil
 }
 
+// ListLogs 日志查询(MVP-LOG-001):admin 见全部;普通用户只看自己。appID>0 过滤应用。
+// 返回 (items, hasMore, nextCursor)。
+func (s *Service) ListLogs(ctx context.Context, userID int64, isAdmin bool, appID int64, limit int, cursorStr string) ([]Message, bool, *string, error) {
+	var cur *cursor
+	if cursorStr != "" {
+		cu, err := decodeCursor(cursorStr)
+		if err != nil {
+			return nil, false, nil, err
+		}
+		cur = cu
+	}
+	ms, hasMore, err := s.repo.ListLogs(ctx, userID, isAdmin, appID, limit, cur)
+	if err != nil {
+		return nil, false, nil, err
+	}
+	var next *string
+	if hasMore && len(ms) > 0 {
+		nc, err := encodeCursor(ms[len(ms)-1].CreatedAt, ms[len(ms)-1].ID)
+		if err != nil {
+			return nil, false, nil, err
+		}
+		next = &nc
+	}
+	return ms, hasMore, next, nil
+}
+
 // ── 流式响应 + 消息存储 ──────────────────────────────────────────
 
 // historyLimit 上下文拼接的最大历史条数(阶段1 决策:按条数 N=20)。

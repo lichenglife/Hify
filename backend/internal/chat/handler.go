@@ -61,6 +61,7 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 	rg.GET("/conversations", h.listConversations)
 	rg.GET("/conversations/:id/messages", h.listMessages)
 	rg.POST("/conversations/:id/chat/stream", h.streamChat)
+	rg.GET("/logs/messages", h.listLogs)
 }
 
 // RegisterAdmin 在 admin 保护的路由组上注册管理员路由。
@@ -240,6 +241,33 @@ func (h *Handler) listMessages(c *gin.Context) {
 	resp := MessageListResp{HasMore: hasMore, NextCursor: next, Items: make([]MessageResp, 0, len(ms))}
 	for i := range ms {
 		resp.Items = append(resp.Items, toMessageResp(&ms[i]))
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// listLogs 日志查询(MVP-LOG-001):admin 全部;普通用户只看自己。app_id 过滤。
+func (h *Handler) listLogs(c *gin.Context) {
+	uid, ok := h.currentUserID(c)
+	if !ok {
+		httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+	isAdmin := h.isAdminSafe(c)
+	var appID int64
+	if s := c.Query("app_id"); s != "" {
+		if v, err := strconv.ParseInt(s, 10, 64); err == nil && v > 0 {
+			appID = v
+		}
+	}
+	limit := parseLimit(c, 50, 100)
+	ms, hasMore, next, err := h.svc.ListLogs(c.Request.Context(), uid, isAdmin, appID, limit, c.Query("cursor"))
+	if err != nil {
+		writeErr(c, err)
+		return
+	}
+	resp := LogListResp{HasMore: hasMore, NextCursor: next, Items: make([]LogResp, 0, len(ms))}
+	for i := range ms {
+		resp.Items = append(resp.Items, toLogResp(&ms[i]))
 	}
 	c.JSON(http.StatusOK, resp)
 }

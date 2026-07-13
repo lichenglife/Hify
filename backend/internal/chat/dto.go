@@ -123,6 +123,46 @@ type MessageListResp struct {
 	HasMore    bool          `json:"has_more"`
 }
 
+// LogResp 日志条目(MVP-LOG-001,含 token/耗时/错误,供日志页展示)。
+type LogResp struct {
+	ID           int64     `json:"id"`
+	ConversationID int64   `json:"conversation_id"`
+	AppID        int64     `json:"app_id"`
+	UserID       int64     `json:"user_id"`
+	Role         string    `json:"role"`
+	Content      string    `json:"content"`
+	Tokens       *Tokens   `json:"tokens,omitempty"`
+	LatencyMs    int       `json:"latency_ms"`
+	ErrorCode    *string   `json:"error_code,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// LogListResp 日志列表(keyset 倒序)。
+type LogListResp struct {
+	Items      []LogResp `json:"items"`
+	NextCursor *string   `json:"next_cursor"`
+	HasMore    bool      `json:"has_more"`
+}
+
+func toLogResp(m *Message) LogResp {
+	var tokens *Tokens
+	if m.PromptTokens > 0 || m.CompletionTokens > 0 {
+		tokens = &Tokens{Prompt: m.PromptTokens, Completion: m.CompletionTokens}
+	}
+	return LogResp{
+		ID:             m.ID,
+		ConversationID: m.ConversationID,
+		AppID:          m.AppID,
+		UserID:         m.UserID,
+		Role:           string(m.Role),
+		Content:        m.Content,
+		Tokens:         tokens,
+		LatencyMs:      m.LatencyMs,
+		ErrorCode:      m.ErrorCode,
+		CreatedAt:      m.CreatedAt,
+	}
+}
+
 // ── SSE 事件载荷(handler 写 event:<Type>\ndata:<json> ──────────
 
 // StreamEvent 是 Service.StreamChat 产出的流内事件。Type 决定 SSE event 名。

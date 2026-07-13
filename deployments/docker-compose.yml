@@ -1,13 +1,12 @@
 services:
   caddy:
     image: caddy:2-alpine
-    profiles: ["app"]
     ports:
       - "80:80"
       - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile
-      - ../web/dist:/srv
+      - web_dist:/srv
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
@@ -15,7 +14,6 @@ services:
     restart: unless-stopped
 
   api:
-    profiles: ["app"]
     build:
       context: ../backend
       dockerfile: Dockerfile
@@ -23,17 +21,17 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgres://hify:hify@postgres:5432/hify?sslmode=disable}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       PARSER_URL: ${PARSER_URL:-http://parser:8000}
-      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
       JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-24}
+      LLM_KEY_ENCRYPTION_KEY: ${LLM_KEY_ENCRYPTION_KEY:-}
       UPLOAD_DIR: ${UPLOAD_DIR:-/data/uploads}
       MAX_UPLOAD_SIZE: ${MAX_UPLOAD_SIZE:-50}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       APP_HOST: ${APP_HOST:-0.0.0.0}
       APP_PORT: ${APP_PORT:-8080}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
-      INITIAL_ADMIN_USERNAME: ${INITIAL_ADMIN_USERNAME:-}
-      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
-      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost,http://localhost:3000,http://localhost:5173}
+      INITIAL_ADMIN_USERNAME: ${INITIAL_ADMIN_USERNAME:-admin}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-admin12345}
     volumes:
       - uploads_data:${UPLOAD_DIR:-/data/uploads}
     depends_on:
@@ -41,6 +39,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
+      parser:
+        condition: service_healthy
     restart: unless-stopped
 
   postgres:
@@ -76,9 +76,18 @@ services:
       timeout: 3s
       retries: 5
 
+  # 前端构建:产出 dist 到共享 volume(web_dist),caddy 挂载托管。
+  web:
+    build:
+      context: ../web
+      dockerfile: Dockerfile
+    volumes:
+      - web_dist:/shared
+
 volumes:
   caddy_data:
   caddy_config:
   pg_data:
   redis_data:
   uploads_data:
+  web_dist:

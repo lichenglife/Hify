@@ -1,30 +1,30 @@
 # Hify Caddyfile
-# 位于 deployments/ 目录下，由 docker-compose.yml 挂载到 caddy 容器。
-# API/SSE 反代到 api:8080；前端静态资源由 ./web/dist 提供。
-# 部署到生产环境时需将 hify.local 替换为实际域名。
+# 位于 deployments/ 目录下,由 docker-compose.yml 挂载到 caddy 容器。
+# API/SSE 反代到 api:8080;前端静态资源由 web_dist volume 提供。
+# 部署到生产环境时将 :80 替换为实际域名(如 hify.internal)。
 #
-# 规划路径：
-#   /api/stream/*   → SSE 流式请求（不缓冲）
-#   /api/*          → REST API 请求
-#   其余路径        → Vue3 静态 SPA（兜底 index.html）
+# 路径:
+#   /api/*(含 SSE chat/stream, runs/stream) -> api:8080
+#   其余 -> Vue3 静态 SPA(兜底 index.html)
 #
 # 参见 CLAUDE.md §5.4。
 
-hify.local {
-    # SSE 路径必须不缓冲，flush_interval -1 确保每个事件立即发出。
-    handle /api/stream/* {
+:80 {
+    # SSE 路径不缓冲(flush_interval -1 确保事件立即发出)。
+    # SSE 实际路径:conversations/:id/chat/stream, workflows/:id/runs/stream。
+    @sse path /api/*/chat/stream /api/*/runs/stream
+    handle @sse {
         reverse_proxy api:8080 {
             flush_interval -1
         }
     }
 
-    # REST API 路径。
+    # REST API。
     handle /api/* {
         reverse_proxy api:8080
     }
 
-    # 静态文件托管 + SPA 路由兜底。
-    # 构建产物通过 docker-compose 挂载到 /srv。
+    # 静态文件托管 + SPA 路由兜底(构建产物挂载到 /srv)。
     handle {
         root * /srv
         try_files {path} /index.html
