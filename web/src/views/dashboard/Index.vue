@@ -32,8 +32,9 @@ import { onMounted, ref } from 'vue'
 import PageContainer from '@/components/PageContainer.vue'
 import StatCard from '@/components/StatCard.vue'
 import { getSystemMetrics, type SystemMetrics } from '@/api/system'
-import { listConversations, type Conversation } from '@/api/conversations'
+import type { Conversation } from '@/api/conversations'
 import { formatDateTime } from '@/utils/format'
+import client from '@/api/client'
 import { Grid, Files, ChatDotRound, Connection } from '@element-plus/icons-vue'
 
 const loading = ref(false)
@@ -43,10 +44,13 @@ const conversations = ref<Conversation[]>([])
 async function load() {
   loading.value = true
   try {
-    const [m, c] = await Promise.all([getSystemMetrics(), listConversations({ limit: 10 })])
+    const [m, c] = await Promise.all([
+      getSystemMetrics(),
+      client.get<{ items: Conversation[] }>('/conversations/recent'),
+    ])
     metrics.value = m
-    conversations.value = c.items
-  } catch { /* ElMessage 已由 client 不处理;此处静默,仪表盘可空 */ } finally { loading.value = false }
+    conversations.value = c.data.items
+  } catch { /* 静默,仪表盘可空 */ } finally { loading.value = false }
 }
 onMounted(load)
 </script>

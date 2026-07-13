@@ -717,6 +717,23 @@ func (s *Service) ProviderInUse(ctx context.Context, providerID int64) (bool, er
 	return false, nil
 }
 
+// ── 仪表盘统计(MVP dashboard)─────────────────────────────────────
+
+// CountTodayConversations 今日会话数(admin 全局;普通用户自己)。
+func (s *Service) CountTodayConversations(ctx context.Context, userID int64, isAdmin bool) (int64, error) {
+	return s.repo.CountTodayConversations(ctx, userID, isAdmin)
+}
+
+// SumTodayTokens 今日 token 消耗(admin 全局;普通用户自己)。
+func (s *Service) SumTodayTokens(ctx context.Context, userID int64, isAdmin bool) (int64, error) {
+	return s.repo.SumTodayTokens(ctx, userID, isAdmin)
+}
+
+// RecentConversations 全局最近 N 条会话(admin 全部;普通用户自己)。
+func (s *Service) RecentConversations(ctx context.Context, userID int64, isAdmin bool, limit int) ([]Conversation, error) {
+	return s.repo.RecentConversations(ctx, userID, isAdmin, limit)
+}
+
 // ── agent.AppResolver 实现(给 agent 域查 app,agent 不 import chat) ────
 // chat.Service 结构化满足 agent.AppResolver(duck typing);app.go 注入。
 

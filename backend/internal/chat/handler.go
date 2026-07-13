@@ -190,7 +190,7 @@ func (h *Handler) createConversation(c *gin.Context) {
 		writeErr(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, toConversationResp(conv))
+	c.JSON(http.StatusCreated, ToConversationResp(conv))
 }
 
 func (h *Handler) listConversations(c *gin.Context) {
@@ -217,7 +217,7 @@ func (h *Handler) listConversations(c *gin.Context) {
 	}
 	resp := ConversationListResp{HasMore: hasMore, NextCursor: next, Items: make([]ConversationResp, 0, len(cs))}
 	for i := range cs {
-		resp.Items = append(resp.Items, toConversationResp(&cs[i]))
+		resp.Items = append(resp.Items, ToConversationResp(&cs[i]))
 	}
 	c.JSON(http.StatusOK, resp)
 }

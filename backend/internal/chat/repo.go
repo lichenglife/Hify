@@ -237,6 +237,44 @@ func (r *repo) AppReferencesModel(ctx context.Context, modelID int64) (bool, err
 	return n > 0, err
 }
 
+// ── 仪表盘统计(MVP dashboard)─────────────────────────────────────
+
+// CountTodayConversations 今日创建的会话数(userID>0 且非 admin 时只统计该用户)。
+func (r *repo) CountTodayConversations(ctx context.Context, userID int64, isAdmin bool) (int64, error) {
+	q := r.db.WithContext(ctx).Model(&Conversation{}).
+		Where("created_at >= date_trunc('day', now())")
+	if !isAdmin && userID > 0 {
+		q = q.Where("user_id = ?", userID)
+	}
+	var n int64
+	return n, q.Count(&n).Error
+}
+
+// SumTodayTokens 今日 messages 的 token 总和(prompt+completion,只算 assistant)。
+func (r *repo) SumTodayTokens(ctx context.Context, userID int64, isAdmin bool) (int64, error) {
+	q := r.db.WithContext(ctx).Model(&Message{}).
+		Where("role = ? AND created_at >= date_trunc('day', now())", "assistant")
+	if !isAdmin && userID > 0 {
+		q = q.Where("user_id = ?", userID)
+	}
+	var sum int64
+	// total_tokens = prompt_tokens + completion_tokens(已在 FinishMessage 算好)。
+	return sum, q.Select("COALESCE(sum(total_tokens), 0)").Scan(&sum).Error
+}
+
+// RecentConversations 全局最近 N 条会话(admin 全部;普通用户自己的)。倒序。
+func (r *repo) RecentConversations(ctx context.Context, userID int64, isAdmin bool, limit int) ([]Conversation, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 10
+	}
+	q := r.db.WithContext(ctx).Order("created_at DESC, id DESC").Limit(limit)
+	if !isAdmin && userID > 0 {
+		q = q.Where("user_id = ?", userID)
+	}
+	var cs []Conversation
+	return cs, q.Find(&cs).Error
+}
+
 // ── app_datasets(MVP-APP-003)──────────────────────────────────────
 
 // ListAppDatasetIDs 返回 app 绑定的 dataset_id 列表。

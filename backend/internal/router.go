@@ -96,6 +96,11 @@ func registerRoutes(app *App) {
 				)
 				wh.Register(authGroup)
 			}
+
+			// 仪表盘:跨域统计(apps/datasets/conversations/tokens/providers)。
+			// 组装根可访问各域 service,不新增域。
+			authGroup.GET("/system/metrics", handleSystemMetrics(app))
+			authGroup.GET("/conversations/recent", handleRecentConversations(app))
 		}
 	}
 }
@@ -153,4 +158,81 @@ func pingRedis(ctx context.Context, rdb *goredis.Client) string {
 		return "error"
 	}
 	return "ok"
+}
+
+// handleSystemMetrics 仪表盘统计(跨域:apps/datasets/conversations/tokens/providers)。
+// admin 见全局;普通用户只统计自己的会话/token(apps/datasets 仍全局可见,§2.4 内部信任)。
+func handleSystemMetrics(app *App) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		uid, ok := user.CurrentUserID(c)
+		if !ok {
+			httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "missing user")
+			return
+		}
+		role, _ := user.CurrentUserRole(c)
+		isAdmin := role == user.RoleAdmin
+
+		ctx := c.Request.Context()
+		var apps, datasets, activeProviders int64
+		// apps(chat 域)
+		if app.chatSvc != nil {
+			list, _ := app.chatSvc.ListApps(ctx, nil, uid, isAdmin)
+			apps = int64(len(list))
+		}
+		// datasets(rag 域)
+		if app.ragSvc != nil {
+			list, _ := app.ragSvc.ListDatasets(ctx)
+			datasets = int64(len(list))
+		}
+		// active providers(provider 域)
+		if app.providerSvc != nil {
+			prov, _, _ := app.providerSvc.ListProviders(ctx)
+			for _, p := range prov {
+				if p.Enabled {
+					activeProviders++
+				}
+			}
+		}
+		// 今日会话 + 今日 token(chat 域)
+		var convsToday, tokensToday int64
+		if app.chatSvc != nil {
+			convsToday, _ = app.chatSvc.CountTodayConversations(ctx, uid, isAdmin)
+			tokensToday, _ = app.chatSvc.SumTodayTokens(ctx, uid, isAdmin)
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"apps":                apps,
+			"datasets":            datasets,
+			"conversations_today": convsToday,
+			"tokens_today":        tokensToday,
+			"active_providers":    activeProviders,
+		})
+	}
+}
+
+// handleRecentConversations 最近会话(仪表盘"最近会话"列表)。
+// admin 全部;普通用户自己的。倒序 10 条。
+func handleRecentConversations(app *App) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		uid, ok := user.CurrentUserID(c)
+		if !ok {
+			httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "missing user")
+			return
+		}
+		role, _ := user.CurrentUserRole(c)
+		isAdmin := role == user.RoleAdmin
+		if app.chatSvc == nil {
+			c.JSON(http.StatusOK, gin.H{"items": []any{}})
+			return
+		}
+		cs, err := app.chatSvc.RecentConversations(c.Request.Context(), uid, isAdmin, 10)
+		if err != nil {
+			httpx.WriteError(c, http.StatusInternalServerError, "internal_error", err.Error())
+			return
+		}
+		items := make([]chat.ConversationResp, 0, len(cs))
+		for i := range cs {
+			items = append(items, chat.ToConversationResp(&cs[i]))
+		}
+		c.JSON(http.StatusOK, gin.H{"items": items})
+	}
 }

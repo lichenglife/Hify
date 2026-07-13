@@ -206,7 +206,7 @@ func toAppResp(a *App) AppResp {
 	}
 }
 
-func toConversationResp(c *Conversation) ConversationResp {
+func ToConversationResp(c *Conversation) ConversationResp {
 	return ConversationResp{
 		ID:            c.ID,
 		AppID:         c.AppID,
