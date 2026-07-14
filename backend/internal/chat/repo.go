@@ -141,6 +141,18 @@ func (r *repo) TouchConversation(ctx context.Context, id int64) error {
 		}).Error
 }
 
+// SetConversationTitleIfEmpty 会话无 title 时设置(首次发消息自动生成标题用)。
+// 已有 title 不覆盖。返回是否更新(rowsAffected>0)。
+func (r *repo) SetConversationTitleIfEmpty(ctx context.Context, id int64, title string) (bool, error) {
+	res := r.db.WithContext(ctx).Model(&Conversation{}).
+		Where("id = ? AND title IS NULL", id).
+		Update("title", title)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected > 0, nil
+}
+
 // ── messages ─────────────────────────────────────────────────────
 
 func (r *repo) CreateMessage(ctx context.Context, m *Message) error {

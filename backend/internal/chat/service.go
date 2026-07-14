@@ -385,6 +385,17 @@ func (s *Service) StreamChat(ctx context.Context, convID int64, content string, 
 		return nil, err
 	}
 
+	// 自动生成会话标题:首次发消息时,用 user 内容前 30 字符(不调 LLM,省 token)。
+	if title := truncateTitle(content); title != "" {
+		if updated, err := s.repo.SetConversationTitleIfEmpty(ctx, convID, title); err != nil {
+			s.logger.Warn("auto title failed", "conv", convID, "err", err)
+		} else if updated {
+			// 同步更新内存 conv.Title(供后续 runAgent 等用)
+			t := title
+			conv.Title = &t
+		}
+	}
+
 	// 拼上下文(system_prompt + RAG 资料 + 最近20条,含刚存的 user msg)。
 	msgs := s.assembleContext(ctx, convID, app, ragCtx)
 
@@ -454,6 +465,16 @@ func (s *Service) StreamChat(ctx context.Context, convID int64, content string, 
 	}()
 	return ch, nil
 }
+
+// 根据当前用户的问题进行提取会话标题
+// func truncateTitle(content string) string {
+
+// 	// 获取当前对话内容的前10个字符
+// 	if len(content) > 10 {
+// 		return content[0:10]
+// 	}
+// 	return content
+// }
 
 // PreviewStream 应用调试(MVP-APP-002):单轮,不入库(不建会话/不存消息)。
 // 用 app 的 provider_model + system_prompt_override;dataset_ids 非空时 RAG 检索(决策2);
@@ -587,6 +608,12 @@ func (s *Service) runAgent(ctx context.Context, conv *Conversation, app *App, co
 	}); err != nil {
 		return nil, err
 	}
+	// 自动生成会话标题(同 StreamChat)。
+	if title := truncateTitle(content); title != "" {
+		if _, err := s.repo.SetConversationTitleIfEmpty(ctx, conv.ID, title); err != nil {
+			s.logger.Warn("agent auto title failed", "conv", conv.ID, "err", err)
+		}
+	}
 	asst := &Message{
 		ConversationID: conv.ID, AppID: conv.AppID, UserID: userID,
 		Role: RoleAssistant, Content: "",
@@ -631,6 +658,24 @@ func (s *Service) runAgent(ctx context.Context, conv *Conversation, app *App, co
 
 // strPtr 辅助(若未定义)。
 func strPtr(s string) *string { return &s }
+
+// truncateTitle 从用户首条消息提炼会话标题:前 30 字符,超长加省略号。
+// 不调 LLM(省 token/延迟,符合单人项目原则)。取首行,折叠空白。
+func truncateTitle(content string) string {
+	t := strings.TrimSpace(content)
+	if t == "" {
+		return ""
+	}
+	if idx := strings.IndexByte(t, '\n'); idx > 0 {
+		t = strings.TrimSpace(t[:idx])
+	}
+	const maxLen = 30
+	runes := []rune(t)
+	if len(runes) <= maxLen {
+		return t
+	}
+	return string(runes[:maxLen]) + "…"
+}
 
 // finishWithError 流内失败:UPDATE assistant msg(error_code,保留已累积 content)+ 发 error 事件。
 func (s *Service) finishWithError(ctx context.Context, msgID int64, accumulated string, start time.Time, err error, ch chan<- StreamEvent) {
