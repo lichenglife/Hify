@@ -8,6 +8,9 @@
 FROM node:23-alpine AS builder
 WORKDIR /app
 
+# 国内 npm 源加速(淘宝 npmmirror);生产国外可去掉。
+ENV NPM_CONFIG_REGISTRY=https://registry.npmmirror.com
+
 # pnpm(原生自带 corepack)
 RUN corepack enable
 
