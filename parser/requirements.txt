@@ -1,4 +1,11 @@
+# Hify parser 依赖。
+# unstructured 基础包(不含 [pdf,docx,...] extras,避免重依赖构建失败);
+# PDF/Word/PPT 解析器单独装(轻量,比 extras 稳定)。
 fastapi
 uvicorn[standard]
 python-multipart
-unstructured[pdf,docx,pptx,html]
+unstructured
+pdfminer.six
+python-docx
+python-pptx
+lxml

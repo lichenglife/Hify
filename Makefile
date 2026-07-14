@@ -26,11 +26,11 @@ COMPOSE := docker compose -f $(DEPLOY_DIR)/docker-compose.yml
 .PHONY: help \
         install web-install be-tidy \
         dev web-dev be-dev be-run dev-backend dev-all dev-stop \
-        build web-build be-build be-build-migrate \
+        build web-build be-build be-build-migrate images-build images-build-api images-build-parser images-build-web \
         test be-test web-typecheck \
         lint be-lint \
         migrate-up migrate-down migrate-status \
-        compose-up compose-down compose-logs compose-ps \
+        compose-up compose-rebuild compose-start compose-down compose-logs compose-ps \
         clean
 
 # ── 帮助 ─────────────────────────────────────────────────────────────
@@ -101,7 +101,7 @@ dev-stop: ## 停止 dev-all 启动的所有进程
 	@echo "✓ 已停止(parser/mcp/backend/frontend)"
 
 # ── 构建 ─────────────────────────────────────────────────────────────
-build: be-build web-build ## 构建前后端产物
+build: be-build web-build ## 构建前后端产物(本地二进制 + dist)
 
 be-build: ## 后端：编译 server 二进制 -> backend/bin/server
 	$(MAKE) -C $(BACKEND_DIR) build
@@ -111,6 +111,20 @@ be-build-migrate: ## 后端：编译 migrate 二进制 -> backend/bin/migrate
 
 web-build: ## 前端：vue-tsc + vite build -> web/dist
 	cd $(WEB_DIR) && $(PNPM) build
+
+# ── Docker 镜像构建 ──────────────────────────────────────────────────
+# 构建所有 compose 镜像(api/parser/web),不启动容器。便于排错与缓存。
+images-build: ## 构建 Docker 镜像(api + parser + web),不启动
+	$(COMPOSE) build
+
+images-build-api: ## 单独构建 api 镜像
+	$(COMPOSE) build api
+
+images-build-parser: ## 单独构建 parser 镜像
+	$(COMPOSE) build parser
+
+images-build-web: ## 单独构建 web 镜像
+	$(COMPOSE) build web
 
 # ── 测试 ─────────────────────────────────────────────────────────────
 test: be-test ## 运行所有测试（当前仅后端）
@@ -138,7 +152,15 @@ migrate-status: ## 查看当前迁移版本
 	$(MAKE) -C $(BACKEND_DIR) migrate-status
 
 # ── 本地 Docker Compose ──────────────────────────────────────────────
-compose-up: ## 启动 deployments/docker-compose.yml 全栈（后台）
+# compose-up:先构建镜像再启动(确保镜像最新)。--build 强制重建已变更的镜像。
+compose-up: ## 构建镜像 + 启动全栈容器(后台,5 容器)
+	$(COMPOSE) up -d --build
+
+compose-rebuild: ## 强制重建所有镜像(无缓存)+ 启动
+	$(COMPOSE) build --no-cache
+	$(COMPOSE) up -d
+
+compose-start: ## 仅启动已有镜像的容器(不构建,镜像须已存在)
 	$(COMPOSE) up -d
 
 compose-down: ## 停止并移除全栈容器（保留 volume）
