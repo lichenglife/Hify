@@ -160,8 +160,8 @@ compose-rebuild: ## 强制重建所有镜像(无缓存)+ 启动
 	$(COMPOSE) build --no-cache
 	$(COMPOSE) up -d
 
-compose-start: ## 仅启动已有镜像的容器(不构建,镜像须已存在)
-	$(COMPOSE) up -d
+compose-start: ## 仅启动已有镜像的容器(--no-build;镜像须已存在,缺镜像会报错)
+	$(COMPOSE) up -d --no-build
 
 compose-down: ## 停止并移除全栈容器（保留 volume）
 	$(COMPOSE) down

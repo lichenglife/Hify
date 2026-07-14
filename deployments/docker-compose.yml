@@ -39,8 +39,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
-      parser:
-        condition: service_healthy
     restart: unless-stopped
 
   postgres:
@@ -65,7 +63,11 @@ services:
       - redis_data:/data
     restart: unless-stopped
 
+  # parser 服务(RAG PDF/Word 解析)。默认不启动(unstructured 依赖重,构建慢);
+  # 用 --profile parser 手动启动:docker compose --profile parser up -d parser
+  # api 不强依赖 parser(未配置时 md/txt 可上传,PDF 标 failed)。
   parser:
+    profiles: ["parser"]
     build:
       context: ../parser
       dockerfile: Dockerfile
