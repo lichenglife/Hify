@@ -5,7 +5,7 @@
 # docker compose:web 服务 build 后,dist 挂载到 caddy /srv(CLAUDE.md §5.4)
 
 # ---- Build stage ----
-FROM node:20-alpine AS builder
+FROM node:23-alpine AS builder
 WORKDIR /app
 
 # pnpm(原生自带 corepack)
@@ -13,7 +13,7 @@ RUN corepack enable
 
 # 先拷依赖(利用层缓存)。
 COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
+#RUN pnpm install --frozen-lockfile
 
 # 拷源码 + 构建(VITE_USE_MOCK 关闭,打真后端)。
 COPY . .

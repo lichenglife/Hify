@@ -10,7 +10,8 @@ WORKDIR /app
 
 # 先拷依赖(利用层缓存)。
 COPY go.mod go.sum ./
-RUN go mod download
+RUN export GOPROXY=https://goproxy.cn,direct && \
+    go mod download
 
 # 拷源码 + 构建(静态二进制,CGO 禁用)。
 COPY . .
