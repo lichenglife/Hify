@@ -193,18 +193,20 @@ func handleSystemMetrics(app *App) gin.HandlerFunc {
 				}
 			}
 		}
-		// 今日会话 + 今日 token(chat 域)
-		var convsToday, tokensToday int64
+		// 会话统计(今日 + 总数)+ 今日 token(chat 域)
+		var convsToday, convsTotal, tokensToday int64
 		if app.chatSvc != nil {
 			convsToday, _ = app.chatSvc.CountTodayConversations(ctx, uid, isAdmin)
+			convsTotal, _ = app.chatSvc.CountConversations(ctx, uid, isAdmin)
 			tokensToday, _ = app.chatSvc.SumTodayTokens(ctx, uid, isAdmin)
 		}
 		c.JSON(http.StatusOK, gin.H{
-			"apps":                apps,
-			"datasets":            datasets,
-			"conversations_today": convsToday,
-			"tokens_today":        tokensToday,
-			"active_providers":    activeProviders,
+			"apps":                 apps,
+			"datasets":             datasets,
+			"conversations_today":  convsToday,
+			"conversations_total":  convsTotal,
+			"tokens_today":         tokensToday,
+			"active_providers":     activeProviders,
 		})
 	}
 }

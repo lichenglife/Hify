@@ -5,7 +5,7 @@
     <el-row :gutter="12">
       <el-col :span="6"><StatCard title="应用总数" :value="metrics?.apps ?? '-'" :icon="Grid" /></el-col>
       <el-col :span="6"><StatCard title="知识库" :value="metrics?.datasets ?? '-'" :icon="Files" /></el-col>
-      <el-col :span="6"><StatCard title="今日会话" :value="metrics?.conversations_today ?? '-'" :icon="ChatDotRound" /></el-col>
+      <el-col :span="6"><StatCard title="会话总数" :value="metrics?.conversations_total ?? '-'" :icon="ChatDotRound" /></el-col>
       <el-col :span="6"><StatCard title="今日 Token" :value="metrics?.tokens_today ?? '-'" :icon="Connection" /></el-col>
     </el-row>
     <el-card shadow="never" class="card">

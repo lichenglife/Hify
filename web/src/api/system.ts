@@ -3,7 +3,7 @@ import client from './client'
 export interface SystemInfo { version: string; build_time: string; commit: string }
 export interface SystemMetrics {
   apps: number; datasets: number; conversations_today: number
-  tokens_today: number; active_providers: number
+  conversations_total: number; tokens_today: number; active_providers: number
 }
 
 export async function getSystemInfo(): Promise<SystemInfo> {

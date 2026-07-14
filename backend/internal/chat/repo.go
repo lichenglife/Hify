@@ -262,6 +262,16 @@ func (r *repo) CountTodayConversations(ctx context.Context, userID int64, isAdmi
 	return n, q.Count(&n).Error
 }
 
+// CountConversations 会话总数(userID>0 且非 admin 时只统计该用户)。
+func (r *repo) CountConversations(ctx context.Context, userID int64, isAdmin bool) (int64, error) {
+	q := r.db.WithContext(ctx).Model(&Conversation{})
+	if !isAdmin && userID > 0 {
+		q = q.Where("user_id = ?", userID)
+	}
+	var n int64
+	return n, q.Count(&n).Error
+}
+
 // SumTodayTokens 今日 messages 的 token 总和(prompt+completion,只算 assistant)。
 func (r *repo) SumTodayTokens(ctx context.Context, userID int64, isAdmin bool) (int64, error) {
 	q := r.db.WithContext(ctx).Model(&Message{}).

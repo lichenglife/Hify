@@ -769,6 +769,11 @@ func (s *Service) CountTodayConversations(ctx context.Context, userID int64, isA
 	return s.repo.CountTodayConversations(ctx, userID, isAdmin)
 }
 
+// CountConversations 会话总数(admin 全局;普通用户自己)。
+func (s *Service) CountConversations(ctx context.Context, userID int64, isAdmin bool) (int64, error) {
+	return s.repo.CountConversations(ctx, userID, isAdmin)
+}
+
 // SumTodayTokens 今日 token 消耗(admin 全局;普通用户自己)。
 func (s *Service) SumTodayTokens(ctx context.Context, userID int64, isAdmin bool) (int64, error) {
 	return s.repo.SumTodayTokens(ctx, userID, isAdmin)
